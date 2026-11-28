@@ -1,225 +1,197 @@
-const SLACK_BOT_TOKEN = process.env.SLACK_BOT_TOKEN;
-const SLACK_WEBHOOK = process.env.SLACK_WEBHOOK;
-const RESEND_API_KEY = process.env.RESEND_API_KEY;
-const FIREBASE_API_KEY = "AIzaSyCWQ_BA24ALVPbRaqSZ1X-Ig7zqzQtf7Zk";
-const FIREBASE_PROJECT = "indexed-lms";
-const APP_URL = "https://indexed-lms.vercel.app";
+import { db } from "./_lib/admin.js";
+import * as slack from "./_lib/slack.js";
+import { sendEmail, layout, detailTable, button, APP_URL, BRAND } from "./_lib/email.js";
 
-const LEAVE_EMOJI = {
-  "Personal Leave": "🌴",
-  "Sick Leave": "🤒",
-  "Unpaid Leave": "💸",
-  "Others": "✨",
-};
-const OOO_EMOJI = {
-  "Personal Leave": "palm_tree",
-  "Sick Leave": "face_with_thermometer",
-  "Unpaid Leave": "money_with_wings",
-  "Others": "calendar",
-};
+/*
+ * Slack interactivity — the Approve / Reject buttons on a leave request.
+ *
+ * Three gates, in order:
+ *   1. The payload carries a valid Slack signature (and is not a replay).
+ *   2. The human who clicked resolves, by Slack email, to a roster member who
+ *      is the assigned manager for this request, or an admin.
+ *   3. The request is still pending, so a second click cannot overturn a
+ *      decision or fire the notifications twice.
+ *
+ * Everything shown or sent is read from Firestore at click time; the button's
+ * payload carries nothing but an id.
+ */
 
-export const config = {
-  api: { bodyParser: false },
-};
+export const config = { api: { bodyParser: false } };
 
-function getRawBody(req) {
-  return new Promise((resolve, reject) => {
-    let data = "";
-    req.on("data", chunk => { data += chunk.toString(); });
-    req.on("end", () => resolve(data));
-    req.on("error", reject);
-  });
-}
+const prettyDate = iso =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
-// ─── Firestore ────────────────────────────────────────────────────────────
-async function updateFirestore(requestId, decision) {
-  const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT}/databases/(default)/documents/requests/${requestId}?updateMask.fieldPaths=status&key=${FIREBASE_API_KEY}`;
-  const res = await fetch(url, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ fields: { status: { stringValue: decision } } }),
-  });
-  console.log("Firestore:", res.status);
-  return res.ok;
-}
-
-// ─── Slack: get user ID by email ──────────────────────────────────────────
-async function getSlackUserId(email) {
-  if (!email || !SLACK_BOT_TOKEN) return null;
-  const res = await fetch(
-    `https://slack.com/api/users.lookupByEmail?email=${encodeURIComponent(email)}`,
-    { headers: { Authorization: `Bearer ${SLACK_BOT_TOKEN}` } }
-  );
-  const d = await res.json();
-  console.log("Slack lookup:", email, d.ok, d.user?.id || d.error);
-  return d.ok ? d.user?.id : null;
-}
-
-// ─── Slack: update original message ──────────────────────────────────────
-async function updateSlackMessage(responseUrl, blocks) {
-  if (!responseUrl) return;
-  await fetch(responseUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ replace_original: true, blocks }),
-  });
-}
-
-// ─── Slack: send DM to user ───────────────────────────────────────────────
-async function sendDM(userId, text, blocks) {
-  if (!userId || !SLACK_BOT_TOKEN) return;
-  const r = await fetch("https://slack.com/api/chat.postMessage", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${SLACK_BOT_TOKEN}` },
-    body: JSON.stringify({ channel: userId, text, blocks }),
-  });
-  const d = await r.json();
-  console.log("DM:", d.ok, d.error || "");
-}
-
-// ─── Slack: post to general channel ──────────────────────────────────────
-async function sendChannelMessage(text) {
-  if (!SLACK_WEBHOOK) return;
-  await fetch(SLACK_WEBHOOK, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text }),
-  });
-  console.log("Channel message sent");
-}
-
-// ─── Slack: set OOO status ────────────────────────────────────────────────
-async function setOOO(userId, leaveType, endDate) {
-  if (!userId || !SLACK_BOT_TOKEN) return;
-  const expiryTs = Math.floor(new Date(endDate + "T23:59:59Z").getTime() / 1000);
-  await fetch("https://slack.com/api/users.profile.set", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${SLACK_BOT_TOKEN}` },
-    body: JSON.stringify({
-      user: userId,
-      profile: {
-        status_text: `OOO – ${leaveType}`,
-        status_emoji: `:${OOO_EMOJI[leaveType] || "palm_tree"}:`,
-        status_expiration: expiryTs,
-      },
-    }),
-  });
-  console.log("OOO set:", userId, endDate);
-}
-
-// ─── Email ────────────────────────────────────────────────────────────────
-async function sendEmail(to, subject, html) {
-  if (!RESEND_API_KEY || !to) return;
-  const r = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${RESEND_API_KEY}`,
+const outcomeBlocks = (request, employee, decision, deciderSlackId) => [
+  {
+    type: "header",
+    text: { type: "plain_text", text: decision === "approved" ? "Leave approved" : "Leave rejected" },
+  },
+  {
+    type: "section",
+    text: {
+      type: "mrkdwn",
+      text: `*${employee.name}*'s leave was *${decision}* by <@${deciderSlackId}>.`,
     },
-    body: JSON.stringify({
-      from: "Indexed LMS <onboarding@resend.dev>",
-      to,
-      subject,
-      html,
-    }),
-  });
-  const d = await r.json();
-  console.log("Email:", d.id || d.error);
-}
+  },
+  {
+    type: "section",
+    fields: [
+      { type: "mrkdwn", text: `*Type*\n${request.type}` },
+      { type: "mrkdwn", text: `*Dates*\n${prettyDate(request.startDate)} → ${prettyDate(request.endDate)}` },
+    ],
+  },
+  { type: "context", elements: [{ type: "mrkdwn", text: `<${APP_URL}|View in Indexed LMS>` }] },
+];
 
-function emailHtml(employeeName, decision, leaveType, startDate, endDate) {
-  const approved = decision === "approved";
-  const color = approved ? "#10B981" : "#EF4444";
-  const emoji = approved ? "✅" : "❌";
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:0;background:#F0F3FF;font-family:Inter,system-ui,sans-serif}.wrapper{max-width:560px;margin:40px auto;background:#fff;border-radius:20px;overflow:hidden;border:1px solid rgba(99,102,241,0.15)}.header{background:linear-gradient(135deg,#6366F1,#8B5CF6);padding:32px 40px;text-align:center}.logo{font-size:40px;display:block;margin-bottom:8px}.brand{color:#fff;font-size:22px;font-weight:900}.sub{color:rgba(255,255,255,0.6);font-size:13px}.body{padding:36px 40px}.footer{padding:20px 40px;text-align:center;background:#F8FAFF;font-size:12px;color:#94A3B8}h2{font-size:20px;font-weight:800;color:${color};margin:0 0 8px}p{font-size:15px;color:#475569;line-height:1.7;margin:0 0 16px}.info-box{background:#F0F3FF;border-radius:12px;padding:20px 24px;margin:20px 0}.info-row{display:flex;justify-content:space-between;padding:6px 0;font-size:14px;border-bottom:1px solid rgba(99,102,241,0.1)}.info-label{color:#94A3B8;font-weight:600}.info-val{color:#0F172A;font-weight:700}.btn{display:inline-block;padding:13px 28px;border-radius:12px;text-decoration:none;font-weight:800;font-size:14px}</style></head><body><div style="padding:24px"><div class="wrapper"><div class="header"><span class="logo">🌴</span><div class="brand">Indexed LMS</div><div class="sub">Leave Management System by Indexed</div></div><div class="body"><h2>${emoji} Leave ${approved ? "Approved!" : "Rejected"}</h2><p>Hi <strong>${employeeName}</strong>,</p><p>Your leave request has been <strong style="color:${color}">${decision}</strong>.</p><div class="info-box"><div class="info-row"><span class="info-label">Type</span><span class="info-val">${leaveType}</span></div><div class="info-row"><span class="info-label">Start</span><span class="info-val">${startDate}</span></div><div class="info-row"><span class="info-label">End</span><span class="info-val">${endDate}</span></div><div class="info-row"><span class="info-label">Status</span><span class="info-val" style="color:${color}">${decision.toUpperCase()}</span></div></div>${approved ? "<p>Your Slack status has been set to OOO automatically 🌴</p>" : "<p>Please speak to your manager if you have any questions.</p>"}<p style="text-align:center"><a href=\"" + APP_URL + "\" class=\"btn\" style=\"background:linear-gradient(135deg,#6366F1,#8B5CF6);color:#fff\">View on Indexed LMS</a></p></div><div class=\"footer\">Indexed LMS · by Indexed</div></div></div></body></html>`;
-}
+const noticeBlocks = text => [{ type: "section", text: { type: "mrkdwn", text } }];
 
-// ─── Main handler ─────────────────────────────────────────────────────────
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).end();
 
+  const raw = await slack.readRawBody(req);
+
+  // ── Gate 1: is this really from Slack? ───────────────────────────────────
+  if (!slack.verifySlackSignature(raw, req.headers)) {
+    console.warn("Rejected Slack payload: bad signature");
+    return res.status(401).send("invalid signature");
+  }
+
   let payload;
   try {
-    const raw = await getRawBody(req);
     const params = new URLSearchParams(raw);
     payload = JSON.parse(params.get("payload") || raw);
-  } catch (e) {
-    console.error("Parse error:", e.message);
-    return res.status(200).send("ok");
+  } catch (err) {
+    console.error("Unparseable Slack payload:", err.message);
+    return res.status(400).send("bad payload");
   }
 
-  if (payload.type !== "block_actions") return res.status(200).send("ok");
+  if (payload.type !== "block_actions") return res.status(200).send("");
   const action = payload.actions?.[0];
-  if (!action) return res.status(200).send("ok");
+  if (!action) return res.status(200).send("");
+
+  let requestId;
+  try {
+    ({ requestId } = JSON.parse(action.value));
+  } catch {
+    return res.status(200).send("");
+  }
 
   const decision = action.action_id === "approve_leave" ? "approved" : "rejected";
-  const emoji = decision === "approved" ? "✅" : "❌";
+  const store = db();
 
-  let data;
-  try { data = JSON.parse(action.value); } catch { return res.status(200).send("ok"); }
+  try {
+    const ref = store.collection("requests").doc(String(requestId));
+    const snap = await ref.get();
+    if (!snap.exists) {
+      await slack.replaceMessage(payload.response_url, noticeBlocks("That leave request no longer exists."), "Request not found");
+      return res.status(200).send("");
+    }
+    const request = { id: snap.id, ...snap.data() };
 
-  const { requestId, employeeEmail, employeeName, leaveType, startDate, endDate, managerName } = data;
-  const leaveEmoji = LEAVE_EMOJI[leaveType] || "📋";
+    // ── Gate 2: is the clicker allowed to decide this? ─────────────────────
+    const clickerEmail = await slack.emailForUserId(payload.user?.id);
+    const roster = clickerEmail
+      ? await store.collection("users").where("email", "==", clickerEmail.toLowerCase()).limit(1).get()
+      : null;
+    const decider = roster && !roster.empty ? { id: roster.docs[0].id, ...roster.docs[0].data() } : null;
 
-  console.log(`→ ${decision} | ${requestId} | ${employeeName} | ${employeeEmail}`);
+    const mayDecide = decider && (decider.role === "admin" || request.managerId === decider.id);
+    if (!mayDecide) {
+      console.warn(`Blocked decision on ${requestId} by ${clickerEmail || payload.user?.id}`);
+      await slack.replaceMessage(
+        payload.response_url,
+        noticeBlocks(":lock: Only the assigned manager or an admin can action this request."),
+        "Not authorised"
+      );
+      return res.status(200).send("");
+    }
 
-  // Get employee Slack ID first (needed for DM + OOO)
-  const employeeUserId = await getSlackUserId(employeeEmail);
+    // ── Gate 3: has it already been decided? ───────────────────────────────
+    if (request.status !== "pending") {
+      await slack.replaceMessage(
+        payload.response_url,
+        noticeBlocks(`This request was already *${request.status}*. No change made.`),
+        "Already decided"
+      );
+      return res.status(200).send("");
+    }
 
-  // Run all tasks in parallel
-  await Promise.all([
+    const employee = (await store.collection("users").doc(request.userId).get()).data() || {};
+    const approved = decision === "approved";
 
-    // 1. Update Firestore
-    updateFirestore(requestId, decision),
+    await ref.update({
+      status: decision,
+      decidedAt: new Date().toISOString(),
+      decidedBy: decider.id,
+    });
 
-    // 2. Replace Slack message buttons with outcome
-    updateSlackMessage(payload.response_url, [
-      { type: "header", text: { type: "plain_text", text: `${leaveEmoji} Leave — ${decision.toUpperCase()} ${emoji}` } },
-      { type: "section", text: { type: "mrkdwn", text: `*${employeeName}*'s leave has been *${decision}* ${emoji} by <@${payload.user?.id}>.` } },
-      { type: "section", fields: [
-        { type: "mrkdwn", text: `*Type:*\n${leaveType}` },
-        { type: "mrkdwn", text: `*Dates:*\n${startDate} → ${endDate}` },
-      ]},
-      { type: "context", elements: [{ type: "mrkdwn", text: `<${APP_URL}|View on Indexed LMS>` }] },
-    ]),
+    await Promise.all([
+      slack.replaceMessage(
+        payload.response_url,
+        outcomeBlocks(request, employee, decision, payload.user?.id),
+        `Leave ${decision}`
+      ),
+      slack.dm(employee.email, `Your leave has been ${decision}`, [
+        { type: "header", text: { type: "plain_text", text: approved ? "Leave approved" : "Leave rejected" } },
+        {
+          type: "section",
+          text: {
+            type: "mrkdwn",
+            text: approved
+              ? `Your leave has been *approved* by *${decider.name}*.`
+              : `Your leave was *declined* by *${decider.name}*.`,
+          },
+        },
+        {
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: `*Type*\n${request.type}` },
+            { type: "mrkdwn", text: `*Dates*\n${prettyDate(request.startDate)} → ${prettyDate(request.endDate)}` },
+          ],
+        },
+        {
+          type: "section",
+          text: {
+            type: "mrkdwn",
+            text: approved
+              ? `Your Slack status is set to OOO until ${prettyDate(request.endDate)}.\n<${APP_URL}|View in Indexed LMS>`
+              : `<${APP_URL}|View in Indexed LMS>`,
+          },
+        },
+      ]),
+      slack.channel(
+        `*${employee.name}*'s leave was *${decision}* by ${decider.name}${approved ? ` · OOO until ${prettyDate(request.endDate)}` : ""}`
+      ),
+      sendEmail(
+        employee.email,
+        `Your leave has been ${decision}`,
+        layout({
+          eyebrow: approved ? "Approved" : "Rejected",
+          accent: approved ? BRAND.teal : BRAND.amber,
+          heading: approved ? "Your leave is approved" : "Your leave was declined",
+          body:
+            `<p style="margin:0;">${
+              approved
+                ? `${decider.name} approved your request. Your Slack status will show OOO for the duration.`
+                : `${decider.name} declined this request. Have a word with them if you need to.`
+            }</p>` +
+            detailTable([
+              ["Type", request.type],
+              ["From", prettyDate(request.startDate)],
+              ["To", prettyDate(request.endDate)],
+              ["Status", approved ? "Approved" : "Rejected"],
+            ]) +
+            button("View in Indexed LMS"),
+        })
+      ),
+    ]);
 
-    // 3. DM the employee
-    employeeUserId ? sendDM(employeeUserId, `${emoji} Your leave has been ${decision}`, [
-      { type: "header", text: { type: "plain_text", text: `${emoji} Leave ${decision === "approved" ? "Approved" : "Rejected"}` } },
-      { type: "section", text: { type: "mrkdwn", text: decision === "approved"
-        ? `Great news *${employeeName}*! Your leave has been *approved* by *${managerName}* 🎉`
-        : `Hi *${employeeName}*, your leave was *declined* by *${managerName}*.`
-      }},
-      { type: "section", fields: [
-        { type: "mrkdwn", text: `*Type:*\n${leaveType}` },
-        { type: "mrkdwn", text: `*Dates:*\n${startDate} → ${endDate}` },
-      ]},
-      { type: "section", text: { type: "mrkdwn", text: decision === "approved"
-        ? `Your Slack status is being set to OOO 🌴\n<${APP_URL}|View on Indexed LMS>`
-        : `Please speak to your manager.\n<${APP_URL}|View on Indexed LMS>`
-      }},
-    ]) : Promise.resolve(),
+    if (approved) await slack.setOOO(employee.email, request.type, request.endDate);
 
-    // 4. Post to general Slack channel
-    sendChannelMessage(
-      `${emoji} *${employeeName}*'s leave has been *${decision}* by ${managerName}${decision === "approved" ? ` · OOO set until ${endDate} 🌴` : ""}`
-    ),
-
-    // 5. Send email to employee
-    sendEmail(
-      employeeEmail,
-      `${emoji} Your leave has been ${decision} — Indexed LMS`,
-      emailHtml(employeeName, decision, leaveType, startDate, endDate)
-    ),
-
-  ]);
-
-  // Set OOO status after parallel tasks (needs userId)
-  if (decision === "approved" && employeeUserId) {
-    await setOOO(employeeUserId, leaveType, endDate);
+    console.log(`${decision} ${requestId} by ${decider.email}`);
+    return res.status(200).send("");
+  } catch (err) {
+    console.error("slack-actions failed:", err);
+    return res.status(200).send("");
   }
-
-  console.log("✅ All done —", employeeName, decision);
-
-  return res.status(200).send("ok");
 }

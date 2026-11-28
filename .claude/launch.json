@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "indexed-lms",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["start"],
+      "port": 3100,
+      "cwd": "/Users/karanmehta/Claude Code/indexed-lms"
+    }
+  ]
+}

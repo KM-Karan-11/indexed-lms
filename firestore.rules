@@ -1,0 +1,88 @@
+rules_version = '2';
+
+// Indexed LMS — Firestore security rules.
+//
+// Access is gated on custom claims (`role`, `docId`) which are minted ONLY by
+// api/session.js, after it has verified a Firebase ID token that came from a
+// Google Workspace sign-in on an allowed domain AND matched the email to a
+// provisioned user document. A visitor with no claims can read and write
+// nothing, so an anonymous or outside-domain token is useless here.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Helpers ────────────────────────────────────────────────────────────
+    function claims()  { return request.auth.token; }
+    function member()  { return request.auth != null && claims().role != null && claims().docId != null; }
+    function me()      { return claims().docId; }
+    function isAdmin() { return member() && claims().role == 'admin'; }
+
+    function changed(allowed) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowed);
+    }
+
+    // ── Users ──────────────────────────────────────────────────────────────
+    // The team roster: name, email, role, manager, job title, photo. Any
+    // signed-in member may read it (the UI needs names, avatars and the
+    // manager list). Personal details live in the private subcollection below.
+    match /users/{userId} {
+      allow read:   if member();
+      allow create: if isAdmin();
+      allow delete: if isAdmin() && userId != 'admin-main';
+
+      // Admins manage roles and reporting lines. Everyone else may edit only
+      // their own presentational fields — notably NOT `role` or `manager`,
+      // which would otherwise be a one-click privilege escalation.
+      allow update: if isAdmin()
+        || (member() && userId == me()
+            && changed(['name', 'photo', 'jobTitle', 'department', 'updatedAt']));
+
+      // Birthdate, mobile, address, emergency contact, bio. Visible to the
+      // person it belongs to and to admins, nobody else.
+      match /private/{docId} {
+        allow read, write: if isAdmin() || (member() && userId == me());
+      }
+    }
+
+    // ── Leave requests ─────────────────────────────────────────────────────
+    // Readable team-wide: the dashboard shows who is out, and managers and
+    // admins review queues. Writes are tightly scoped by who you are.
+    match /requests/{requestId} {
+      allow read: if member();
+
+      // You may only file leave for yourself, and only as `pending`.
+      allow create: if member()
+        && request.resource.data.userId == me()
+        && request.resource.data.status == 'pending';
+
+      allow update: if
+        // Admin override.
+        isAdmin()
+        // The assigned manager approves or rejects — and may touch nothing else.
+        || (member()
+            && resource.data.managerId == me()
+            && resource.data.status == 'pending'
+            && changed(['status', 'decidedAt', 'decidedBy'])
+            && request.resource.data.status in ['approved', 'rejected'])
+        // The owner cancels their own leave.
+        || (member()
+            && resource.data.userId == me()
+            && changed(['status', 'cancelledAt'])
+            && request.resource.data.status == 'cancelled');
+
+      allow delete: if isAdmin();
+    }
+
+    // ── Settings ───────────────────────────────────────────────────────────
+    // Holidays and leave entitlements. Everyone reads, admins write.
+    match /settings/{document} {
+      allow read:  if member();
+      allow write: if isAdmin();
+    }
+
+    // ── Everything else is closed ──────────────────────────────────────────
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

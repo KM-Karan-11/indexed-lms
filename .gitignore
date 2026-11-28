@@ -1,0 +1,10 @@
+node_modules/
+build/
+.env
+.env.local
+.env*.local
+.vercel
+.DS_Store
+npm-debug.log*
+serviceAccountKey.json
+backups/
