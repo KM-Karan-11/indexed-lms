@@ -2,81 +2,131 @@ rules_version = '2';
 
 // Indexed LMS — Firestore security rules.
 //
-// Access is gated on custom claims (`role`, `docId`) which are minted ONLY by
-// api/session.js, after it has verified a Firebase ID token that came from a
-// Google Workspace sign-in on an allowed domain AND matched the email to a
-// provisioned user document. A visitor with no claims can read and write
-// nothing, so an anonymous or outside-domain token is useless here.
+// Identity comes from the Google ID token itself: `request.auth.token.email`,
+// which Firebase populates and signs. There are no custom claims, so nothing
+// here depends on a service account key — this organisation forbids creating
+// one, and the Admin SDK would bypass these rules anyway.
+//
+// Three kinds of caller:
+//   · a person        — signed in with Google on an allowed domain
+//   · an admin        — their email is listed in settings/main.admins
+//   · the Slack bot   — an ordinary Firebase Auth account used only by
+//                       api/slack-actions.js, because a Slack button click
+//                       carries no human identity
+//
+// ROOT_ADMIN is a deliberate lockout escape hatch: if settings/main is ever
+// emptied or malformed, that one address can still repair it.
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ── Helpers ────────────────────────────────────────────────────────────
-    function claims()  { return request.auth.token; }
-    function member()  { return request.auth != null && claims().role != null && claims().docId != null; }
-    function me()      { return claims().docId; }
-    function isAdmin() { return member() && claims().role == 'admin'; }
+    // ── Constants ──────────────────────────────────────────────────────────
+    function allowedDomain() { return 'joinindexed.com'; }
+    function botEmail()      { return 'lms-slack-bot@joinindexed.com'; }
+    function rootAdmin()     { return 'karan@joinindexed.com'; }
+
+    // ── Who is asking ──────────────────────────────────────────────────────
+    function email() { return request.auth.token.email; }
+
+    function signedIn() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && email() != null;
+    }
+
+    // A person from the workspace. The bot is deliberately excluded: it has
+    // its own narrow permissions below and no business reading the roster
+    // beyond what it needs.
+    function person() {
+      return signedIn()
+        && email().split('@')[1] == allowedDomain()
+        && email() != botEmail();
+    }
+
+    function admins() {
+      return get(/databases/$(database)/documents/settings/main).data.get('admins', []);
+    }
+
+    function isAdmin() {
+      return person() && (email() == rootAdmin() || email() in admins());
+    }
+
+    function isBot() { return signedIn() && email() == botEmail(); }
 
     function changed(allowed) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowed);
     }
 
     // ── Users ──────────────────────────────────────────────────────────────
-    // The team roster: name, email, role, manager, job title, photo. Any
-    // signed-in member may read it (the UI needs names, avatars and the
-    // manager list). Personal details live in the private subcollection below.
+    // The roster: name, email, role, manager, job title, photo. Readable by
+    // anyone in the workspace — the UI needs names, avatars and the manager
+    // list. Personal details are NOT here; see the private subcollection.
     match /users/{userId} {
-      allow read:   if member();
+      allow read: if person() || isBot();
+
       allow create: if isAdmin();
       allow delete: if isAdmin() && userId != 'admin-main';
 
       // Admins manage roles and reporting lines. Everyone else may edit only
-      // their own presentational fields — notably NOT `role` or `manager`,
-      // which would otherwise be a one-click privilege escalation.
+      // their own presentational fields — never `role` or `manager`, which
+      // would otherwise be one-click privilege escalation.
       allow update: if isAdmin()
-        || (member() && userId == me()
+        || (person()
+            && resource.data.email == email()
             && changed(['name', 'photo', 'jobTitle', 'department', 'updatedAt']));
 
-      // Birthdate, mobile, address, emergency contact, bio. Visible to the
-      // person it belongs to and to admins, nobody else.
-      match /private/{docId} {
-        allow read, write: if isAdmin() || (member() && userId == me());
+      // Birthdate, mobile, address, emergency contact, bio.
+      // The owner and admins, nobody else — not even the bot.
+      match /private/{document} {
+        allow read, write: if isAdmin()
+          || (person() && get(/databases/$(database)/documents/users/$(userId)).data.email == email());
       }
     }
 
     // ── Leave requests ─────────────────────────────────────────────────────
-    // Readable team-wide: the dashboard shows who is out, and managers and
-    // admins review queues. Writes are tightly scoped by who you are.
     match /requests/{requestId} {
-      allow read: if member();
+      allow read: if person() || isBot();
 
       // You may only file leave for yourself, and only as `pending`.
-      allow create: if member()
-        && request.resource.data.userId == me()
+      allow create: if person()
+        && request.resource.data.userEmail == email()
         && request.resource.data.status == 'pending';
 
       allow update: if
         // Admin override.
         isAdmin()
-        // The assigned manager approves or rejects — and may touch nothing else.
-        || (member()
-            && resource.data.managerId == me()
+
+        // The assigned manager approves or rejects, in the app.
+        || (person()
+            && resource.data.managerEmail == email()
             && resource.data.status == 'pending'
             && changed(['status', 'decidedAt', 'decidedBy'])
             && request.resource.data.status in ['approved', 'rejected'])
+
         // The owner cancels their own leave.
-        || (member()
-            && resource.data.userId == me()
+        || (person()
+            && resource.data.userEmail == email()
             && changed(['status', 'cancelledAt'])
-            && request.resource.data.status == 'cancelled');
+            && request.resource.data.status == 'cancelled')
+
+        // The Slack bot records a decision made by pressing Approve or Reject
+        // in Slack. It can ONLY move a pending request to approved/rejected,
+        // and can touch no other field and no other collection. Whether the
+        // person who clicked was entitled to decide is checked in
+        // api/slack-actions.js, which verifies Slack's request signature and
+        // matches the clicker to the assigned manager.
+        || (isBot()
+            && resource.data.status == 'pending'
+            && changed(['status', 'decidedAt', 'decidedBy'])
+            && request.resource.data.status in ['approved', 'rejected']);
 
       allow delete: if isAdmin();
     }
 
     // ── Settings ───────────────────────────────────────────────────────────
-    // Holidays and leave entitlements. Everyone reads, admins write.
+    // Holidays, leave entitlements, and the admin list itself.
     match /settings/{document} {
-      allow read:  if member();
+      allow read: if person() || isBot();
       allow write: if isAdmin();
     }
 

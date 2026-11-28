@@ -125,6 +125,21 @@ function Workspace() {
   const actions = useMemo(() => {
     const manager = users.find(u => u.id === me.manager);
 
+    /* firestore.rules decides who is an admin by reading settings/main.admins,
+       because rules cannot run a query. Whenever the roster changes we rewrite
+       that list from the roster itself, so the two can't drift apart. */
+    const syncAdmins = async roster => {
+      const admins = roster
+        .filter(u => u.role === "admin" && u.active !== false && u.email)
+        .map(u => u.email.toLowerCase());
+      try {
+        await setDoc(doc(db, "settings", "main"), { admins }, { merge: true });
+      } catch (err) {
+        console.error("Couldn't update the admin list:", err);
+        notify("Roster saved, but the admin list didn't update. Tell an admin.", "error");
+      }
+    };
+
     return {
       toast: notify,
 
@@ -213,6 +228,9 @@ function Workspace() {
           notify("Couldn't add them.", "error");
           return false;
         }
+        if (role === "admin") {
+          await syncAdmins([...users, { id, email: email.toLowerCase(), role, active: true }]);
+        }
         await callApi("notify", { type: "invite", userId: id });
         notify(`${name} added — they've been sent a welcome.`);
         return true;
@@ -221,6 +239,9 @@ function Workspace() {
       updateUser: withBusy(async (id, patch) => {
         try {
           await updateDoc(doc(db, "users", id), patch);
+          if ("role" in patch || "active" in patch) {
+            await syncAdmins(users.map(u => (u.id === id ? { ...u, ...patch } : u)));
+          }
           notify("Saved.");
           return true;
         } catch (err) {
@@ -233,6 +254,7 @@ function Workspace() {
       removeUser: withBusy(async id => {
         try {
           await deleteDoc(doc(db, "users", id));
+          await syncAdmins(users.filter(u => u.id !== id));
           notify("Removed from the roster.");
           return true;
         } catch (err) {

@@ -1,4 +1,4 @@
-import { db } from "./_lib/admin.js";
+import { botIdToken, getDoc, patchDoc, findUserByEmail } from "./_lib/fire.js";
 import * as slack from "./_lib/slack.js";
 import { sendEmail, layout, detailTable, button, APP_URL, BRAND } from "./_lib/email.js";
 
@@ -77,23 +77,22 @@ export default async function handler(req, res) {
   }
 
   const decision = action.action_id === "approve_leave" ? "approved" : "rejected";
-  const store = db();
 
   try {
-    const ref = store.collection("requests").doc(String(requestId));
-    const snap = await ref.get();
-    if (!snap.exists) {
+    // Sign in as the LMS bot. It is an ordinary Firebase user whose entire
+    // reach is spelled out in firestore.rules: flip a pending request to
+    // approved or rejected, and nothing else, anywhere.
+    const token = await botIdToken();
+
+    const request = await getDoc("requests", String(requestId), token);
+    if (!request) {
       await slack.replaceMessage(payload.response_url, noticeBlocks("That leave request no longer exists."), "Request not found");
       return res.status(200).send("");
     }
-    const request = { id: snap.id, ...snap.data() };
 
     // ── Gate 2: is the clicker allowed to decide this? ─────────────────────
     const clickerEmail = await slack.emailForUserId(payload.user?.id);
-    const roster = clickerEmail
-      ? await store.collection("users").where("email", "==", clickerEmail.toLowerCase()).limit(1).get()
-      : null;
-    const decider = roster && !roster.empty ? { id: roster.docs[0].id, ...roster.docs[0].data() } : null;
+    const decider = clickerEmail ? await findUserByEmail(clickerEmail, token) : null;
 
     const mayDecide = decider && (decider.role === "admin" || request.managerId === decider.id);
     if (!mayDecide) {
@@ -116,14 +115,15 @@ export default async function handler(req, res) {
       return res.status(200).send("");
     }
 
-    const employee = (await store.collection("users").doc(request.userId).get()).data() || {};
+    const employee = (await getDoc("users", request.userId, token)) || {};
     const approved = decision === "approved";
 
-    await ref.update({
-      status: decision,
-      decidedAt: new Date().toISOString(),
-      decidedBy: decider.id,
-    });
+    await patchDoc(
+      "requests",
+      request.id,
+      { status: decision, decidedAt: new Date().toISOString(), decidedBy: decider.id },
+      token
+    );
 
     await Promise.all([
       slack.replaceMessage(

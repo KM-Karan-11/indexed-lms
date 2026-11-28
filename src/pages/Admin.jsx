@@ -1,6 +1,71 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Card, Button, Field, Input, Select, Avatar, Modal, EmptyState, StatusTag } from "../components/ui";
 import { LEAVE_TYPES, LEAVE_META, entitlements, balances, formatDate } from "../lib/leave";
+import { inspect, run as runMigration } from "../lib/migrate";
+
+/* Shown only while v1 data still needs tidying. Runs as the signed-in admin,
+   so it needs no key or service account of any kind. */
+function FinishSetup({ notify }) {
+  const [state, setState] = useState(null);
+  const [log, setLog] = useState([]);
+  const [running, setRunning] = useState(false);
+
+  const look = () => inspect().then(setState).catch(err => console.warn("inspect failed:", err.message));
+  useEffect(() => { look(); }, []);
+
+  if (!state?.required && !log.length) return null;
+
+  const go = async () => {
+    setRunning(true);
+    setLog([]);
+    try {
+      await runMigration(line => setLog(prev => [...prev, line]));
+      notify("Setup finished.");
+      await look();
+    } catch (err) {
+      console.error("Migration failed:", err);
+      notify("Setup couldn't finish — see the console.", "error");
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const todo = state ? [
+    state.withPassword && `${state.withPassword} stored password${state.withPassword === 1 ? "" : "s"} to delete`,
+    state.withProfile && `${state.withProfile} set${state.withProfile === 1 ? "" : "s"} of personal details to move into restricted storage`,
+    state.needsLowercase && `${state.needsLowercase} email address${state.needsLowercase === 1 ? "" : "es"} to normalise`,
+    state.needsEntitlements && "leave allowances to set",
+    state.needsAdminList && "the admin list the security rules read",
+  ].filter(Boolean) : [];
+
+  return (
+    <Card className={state?.required ? "warn" : "accent"} title="Finish setup" sub="One-time tidy-up of data from the old version">
+      {todo.length > 0 && (
+        <>
+          <p className="small">Still to do:</p>
+          <ul className="small muted" style={{ margin: "8px 0 16px", paddingLeft: 20 }}>
+            {todo.map(item => <li key={item}>{item}</li>)}
+          </ul>
+        </>
+      )}
+      {log.length > 0 && (
+        <div className="inner-card" style={{ marginBottom: 16 }}>
+          {log.map((line, i) => <div className="small" key={i}>{line}</div>)}
+        </div>
+      )}
+      {state?.required && (
+        <>
+          <Button variant="primary" onClick={go} disabled={running}>
+            {running ? "Working…" : "Run setup"}
+          </Button>
+          <p className="tiny faint" style={{ marginTop: 12 }}>
+            Leave requests are not touched. Safe to run more than once.
+          </p>
+        </>
+      )}
+    </Card>
+  );
+}
 
 const ROLES = [
   ["member", "Member — requests leave"],
@@ -128,6 +193,8 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
           <p className="lede">{users.length} on the roster · {users.filter(u => u.active === false).length} deactivated</p>
         </div>
       </div>
+
+      <FinishSetup notify={actions.toast} />
 
       <div className="subnav">
         <button aria-current={tab === "people" ? "page" : undefined} onClick={() => setTab("people")}>People</button>

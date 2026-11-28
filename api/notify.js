@@ -1,4 +1,4 @@
-import { db, currentUser } from "./_lib/admin.js";
+import { currentUser, getDoc } from "./_lib/fire.js";
 import * as slack from "./_lib/slack.js";
 import { sendEmail, layout, detailTable, button, APP_URL, BRAND } from "./_lib/email.js";
 
@@ -106,23 +106,21 @@ export default async function handler(req, res) {
   if (!caller) return res.status(401).json({ error: "unauthenticated" });
 
   const { type, requestId, userId } = req.body || {};
-  const store = db();
 
   try {
     /* ── A new request needs its manager's attention ──────────────────── */
     if (type === "new_request") {
-      const snap = await store.collection("requests").doc(String(requestId)).get();
-      if (!snap.exists) return res.status(404).json({ error: "request_not_found" });
-      const request = { id: snap.id, ...snap.data() };
+      const request = await getDoc("requests", String(requestId), caller.token);
+      if (!request) return res.status(404).json({ error: "request_not_found" });
 
       // Only the person who filed it (or an admin) can trigger this.
       if (request.userId !== caller.id && caller.role !== "admin") {
         return res.status(403).json({ error: "forbidden" });
       }
 
-      const employee = (await store.collection("users").doc(request.userId).get()).data() || {};
+      const employee = (await getDoc("users", request.userId, caller.token)) || {};
       const manager = request.managerId
-        ? (await store.collection("users").doc(request.managerId).get()).data()
+        ? await getDoc("users", request.managerId, caller.token)
         : null;
 
       const days = dayCount(request.startDate, request.endDate);
@@ -162,9 +160,8 @@ export default async function handler(req, res) {
 
     /* ── A decision was made in the web app ───────────────────────────── */
     if (type === "decision") {
-      const snap = await store.collection("requests").doc(String(requestId)).get();
-      if (!snap.exists) return res.status(404).json({ error: "request_not_found" });
-      const request = { id: snap.id, ...snap.data() };
+      const request = await getDoc("requests", String(requestId), caller.token);
+      if (!request) return res.status(404).json({ error: "request_not_found" });
 
       const mayDecide =
         caller.role === "admin" ||
@@ -178,7 +175,7 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: "not_a_decision", status: decision });
       }
 
-      const employee = (await store.collection("users").doc(request.userId).get()).data() || {};
+      const employee = (await getDoc("users", request.userId, caller.token)) || {};
       const approved = decision === "approved";
 
       await Promise.all([
@@ -232,9 +229,8 @@ export default async function handler(req, res) {
     if (type === "invite") {
       if (caller.role !== "admin") return res.status(403).json({ error: "forbidden" });
 
-      const snap = await store.collection("users").doc(String(userId)).get();
-      if (!snap.exists) return res.status(404).json({ error: "user_not_found" });
-      const user = snap.data();
+      const user = await getDoc("users", String(userId), caller.token);
+      if (!user) return res.status(404).json({ error: "user_not_found" });
 
       // No password to send — they sign in with their Indexed Google account.
       await Promise.all([
