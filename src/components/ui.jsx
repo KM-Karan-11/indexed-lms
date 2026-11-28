@@ -132,28 +132,85 @@ export const Spinner = ({ label }) => (
   </span>
 );
 
-/** Horizontal usage meter for a leave balance. */
-export function Meter({ label, icon, taken, pending, entitled, over }) {
-  const cap = entitled ?? Math.max(taken + pending, 1);
-  const pct = n => `${Math.min(100, (n / cap) * 100)}%`;
+/**
+ * The pooled leave balance, as the policy frames it: days earned so far this
+ * year, days taken, and what's left. A negative balance is normal and shown
+ * plainly rather than as an error — later months fill the gap.
+ */
+export function Balance({ position, compact = false }) {
+  const { accrued, taken, pending, balance, projected, fullYear, negative } = position;
+  const used = Math.min(taken, accrued || taken || 1);
+  const pct = n => `${Math.max(0, Math.min(100, (n / Math.max(accrued, taken, 1)) * 100))}%`;
 
   return (
-    <div className={`meter ${over ? "over" : ""}`.trim()}>
-      <div className="meter-top">
-        <span className="meter-label">
-          {icon && <span aria-hidden="true">{icon}</span>}
-          {label}
+    <div>
+      <div className="row" style={{ alignItems: "baseline", gap: 8 }}>
+        <span className="big-number" style={negative ? { color: "var(--amber)" } : undefined}>
+          {balance > 0 ? balance : balance}
         </span>
-        <span className="meter-val">
-          {taken}
-          {pending > 0 && <span className="muted"> +{pending}</span>}
-          <small> / {entitled ?? "∞"}</small>
-        </span>
+        <span className="muted">day{Math.abs(balance) === 1 ? "" : "s"} {negative ? "overdrawn" : "left"}</span>
       </div>
-      <div className="bar">
-        <span style={{ width: pct(taken), background: over ? "var(--amber)" : "var(--teal)" }} />
-        {pending > 0 && <span style={{ width: pct(pending), background: "var(--teal-dark)", opacity: 0.55 }} />}
+
+      <div className="bar thick" style={{ marginTop: 12 }}>
+        <span style={{ width: pct(used), background: negative ? "var(--amber)" : "var(--teal)" }} />
+        {pending > 0 && (
+          <span style={{ width: pct(pending), background: "var(--teal-dark)", opacity: 0.5 }} />
+        )}
       </div>
+
+      {!compact && (
+        <table className="data" style={{ fontSize: 14, marginTop: 14 }}>
+          <tbody>
+            <tr>
+              <td className="muted">Earned so far</td>
+              <td className="strong right">{accrued}</td>
+            </tr>
+            <tr>
+              <td className="muted">Taken</td>
+              <td className="strong right">{taken}</td>
+            </tr>
+            {pending > 0 && (
+              <tr>
+                <td className="muted">Awaiting approval</td>
+                <td className="strong right">{pending}</td>
+              </tr>
+            )}
+            <tr>
+              <td className="muted">By 31 December</td>
+              <td className="strong right">{fullYear}</td>
+            </tr>
+          </tbody>
+        </table>
+      )}
+
+      {pending > 0 && (
+        <p className="tiny faint" style={{ marginTop: 10 }}>
+          {projected < 0
+            ? `If all pending leave is approved you'd be ${Math.abs(projected)} day(s) overdrawn.`
+            : `${projected} day(s) would be left if all pending leave is approved.`}
+        </p>
+      )}
     </div>
+  );
+}
+
+/** One line per leave type — information, not an allowance. */
+export function TypeBreakdown({ byType, meta }) {
+  const rows = byType.filter(t => t.taken > 0 || t.pending > 0);
+  if (!rows.length) return <p className="muted small">No leave taken yet this year.</p>;
+  return (
+    <table className="data" style={{ fontSize: 14 }}>
+      <tbody>
+        {rows.map(t => (
+          <tr key={t.type}>
+            <td>{meta?.[t.type]?.icon} {t.type}</td>
+            <td className="right strong">
+              {t.taken}
+              {t.pending > 0 && <span className="muted"> +{t.pending} pending</span>}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

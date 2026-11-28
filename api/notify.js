@@ -1,4 +1,5 @@
-import { currentUser, getDoc } from "./_lib/fire.js";
+import { currentUser, getDoc, listDocs } from "./_lib/fire.js";
+import * as leave from "./_lib/leave.js";
 import * as slack from "./_lib/slack.js";
 import { sendEmail, layout, detailTable, button, APP_URL, BRAND } from "./_lib/email.js";
 
@@ -19,15 +20,21 @@ const LEAVE_EMOJI = {
   Others: "✨",
 };
 
-const dayCount = (start, end) =>
-  Math.max(1, Math.round((new Date(end) - new Date(start)) / 86400000) + 1);
+
 
 const prettyDate = iso =>
   new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
-function approvalBlocks(request, employee) {
+function approvalBlocks(request, employee, context) {
   const emoji = LEAVE_EMOJI[request.type] || "📋";
-  const days = dayCount(request.startDate, request.endDate);
+  const { days, position, short } = context;
+
+  // What the manager needs in order to decide, straight from the policy:
+  // how much this costs, where it leaves them, and whether notice was given.
+  const standing = !leave.drawsOnAllowance(request.type)
+    ? `*Allowance*\n${request.type} isn't deducted`
+    : `*Balance*\n${position.balance} now → ${Number((position.balance - days).toFixed(2))} after`;
+
   return [
     { type: "header", text: { type: "plain_text", text: `${emoji} Leave request — ${employee.name}` } },
     {
@@ -38,12 +45,32 @@ function approvalBlocks(request, employee) {
       type: "section",
       fields: [
         { type: "mrkdwn", text: `*Type*\n${request.type}` },
-        { type: "mrkdwn", text: `*Duration*\n${days} day${days === 1 ? "" : "s"}` },
+        { type: "mrkdwn", text: `*Working days*\n${days}` },
         { type: "mrkdwn", text: `*From*\n${prettyDate(request.startDate)}` },
         { type: "mrkdwn", text: `*To*\n${prettyDate(request.endDate)}` },
+        { type: "mrkdwn", text: standing },
+        { type: "mrkdwn", text: `*Notice*\n${short ? `${short.given} given` : "as policy"}` },
       ],
     },
     ...(request.reason ? [{ type: "section", text: { type: "mrkdwn", text: `*Reason*\n${request.reason}` } }] : []),
+    ...(short
+      ? [{
+          type: "context",
+          elements: [{
+            type: "mrkdwn",
+            text: `:warning: Short notice — the policy asks for ${short.required.label} for ${days >= 3 ? "3 days or more" : "1–2 days"} off.`,
+          }],
+        }]
+      : []),
+    ...(position.negative
+      ? [{
+          type: "context",
+          elements: [{
+            type: "mrkdwn",
+            text: `:information_source: ${employee.name} is already ${Math.abs(position.balance)} day(s) overdrawn. That's allowed — nothing is deducted until year-end.`,
+          }],
+        }]
+      : []),
     {
       type: "actions",
       elements: [
@@ -123,12 +150,28 @@ export default async function handler(req, res) {
         ? await getDoc("users", request.managerId, caller.token)
         : null;
 
-      const days = dayCount(request.startDate, request.endDate);
+      // Everything the manager needs is worked out here, from Firestore —
+      // not taken from whatever the browser posted.
+      const [settings, allRequests] = await Promise.all([
+        getDoc("settings", "main", caller.token),
+        listDocs("requests", caller.token),
+      ]);
+      const holidays = leave.parseHolidays(settings);
+      const days = leave.workingDays(request.startDate, request.endDate, holidays);
+      const position = leave.leavePosition(
+        { id: request.userId, joinedAt: employee.joinedAt },
+        allRequests,
+        settings
+      );
+      const short = leave.noticeShortfall(
+        request.startDate, days, holidays, request.createdAt?.slice(0, 10)
+      );
+      const context = { days, position, short };
       const emoji = LEAVE_EMOJI[request.type] || "📋";
 
       await Promise.all([
         manager?.email
-          ? slack.dm(manager.email, `${employee.name} requested leave`, approvalBlocks(request, employee))
+          ? slack.dm(manager.email, `${employee.name} requested leave`, approvalBlocks(request, employee, context))
           : Promise.resolve(),
         manager?.email
           ? sendEmail(
@@ -143,9 +186,19 @@ export default async function handler(req, res) {
                     ["Type", request.type],
                     ["From", prettyDate(request.startDate)],
                     ["To", prettyDate(request.endDate)],
-                    ["Duration", `${days} day${days === 1 ? "" : "s"}`],
+                    ["Working days", String(days)],
+                    [
+                      "Balance",
+                      leave.drawsOnAllowance(request.type)
+                        ? `${position.balance} now → ${Number((position.balance - days).toFixed(2))} after`
+                        : "Not deducted from allowance",
+                    ],
+                    ["Notice", short ? `${short.given} given — ${short.required.label} expected` : "As policy"],
                     ["Reason", request.reason],
                   ]) +
+                  (short
+                    ? `<p style="margin:0 0 12px;color:#F0A35E;">Short notice: the policy asks for ${short.required.label} for ${days >= 3 ? "3 days or more" : "1\u20132 days"} off.</p>`
+                    : "") +
                   button("Review request"),
               })
             )
@@ -219,7 +272,7 @@ export default async function handler(req, res) {
         ),
       ]);
 
-      if (approved) await slack.setOOO(employee.email, request.type, request.endDate);
+      if (approved) await slack.setOOO(employee.email, request.type, request.startDate, request.endDate);
       else await slack.clearOOO(employee.email);
 
       return res.status(200).json({ ok: true, decision });

@@ -8,8 +8,8 @@ import {
   LEAVE_META,
   STATUSES,
   STATUS_LABEL,
-  entitlements,
-  balances,
+  policy,
+  leavePosition,
 } from "../lib/leave";
 
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -28,7 +28,7 @@ export default function Analytics({ users, requests, settings }) {
   const [status, setStatus] = useState("approved");
 
   const holidays = useMemo(() => parseHolidays(settings), [settings]);
-  const allowance = useMemo(() => entitlements(settings), [settings]);
+  const rules = useMemo(() => policy(settings), [settings]);
 
   const years = useMemo(() => {
     const set = new Set(requests.map(r => r.startDate?.slice(0, 4)).filter(Boolean));
@@ -57,8 +57,7 @@ export default function Analytics({ users, requests, settings }) {
       .map(u => {
         const theirs = scope.filter(r => r.userId === u.id);
         const days = theirs.reduce((sum, r) => sum + daysOf(r), 0);
-        const bal =
-          year === "all" ? null : balances(u.id, requests, settings, Number(year)).find(b => b.type === "Personal Leave");
+        const bal = year === "all" ? null : leavePosition(u, requests, settings, new Date(Number(year), 11, 31));
         return { user: u, count: theirs.length, days, bal };
       })
       .filter(r => r.count > 0);
@@ -145,7 +144,7 @@ export default function Analytics({ users, requests, settings }) {
         <Card><EmptyState title="No leave matches those filters" /></Card>
       ) : (
         <div className="grid-auto-lg">
-          <Card title="By person" sub={year === "all" ? undefined : `Personal Leave allowance: ${allowance["Personal Leave"] ?? "∞"} days`}>
+          <Card title="By person" sub={year === "all" ? undefined : `Allowance: ${rules.perMonth}/month, ${rules.annual} a year`}>
             {perPerson.map(({ user, days, count, bal }) => (
               <div className="barrow" key={user.id}>
                 <div className="barrow-top">
@@ -158,7 +157,7 @@ export default function Analytics({ users, requests, settings }) {
                   </span>
                 </div>
                 <div className="bar thin">
-                  <span style={{ width: `${(days / maxPerson) * 100}%`, background: bal?.over ? "var(--amber)" : "var(--teal)" }} />
+                  <span style={{ width: `${(days / maxPerson) * 100}%`, background: bal?.negative ? "var(--amber)" : "var(--teal)" }} />
                 </div>
               </div>
             ))}
@@ -204,30 +203,39 @@ export default function Analytics({ users, requests, settings }) {
           </Card>
 
           {year !== "all" && (
-            <Card title="Allowance used" sub={`Personal Leave, ${year}`}>
+            <Card title="Balances" sub={`${year} · earned minus taken. Negative is allowed.`}>
               <div className="scroll-x">
                 <table className="data">
                   <thead>
-                    <tr><th>Person</th><th className="num">Taken</th><th className="num">Pending</th><th className="num">Left</th></tr>
+                    <tr>
+                      <th>Person</th>
+                      <th className="num">Earned</th>
+                      <th className="num">Taken</th>
+                      <th className="num">Pending</th>
+                      <th className="num">Balance</th>
+                    </tr>
                   </thead>
                   <tbody>
                     {users
-                      .map(u => ({ u, b: balances(u.id, requests, settings, Number(year)).find(x => x.type === "Personal Leave") }))
-                      .filter(({ b }) => b && (b.taken > 0 || b.pending > 0))
-                      .sort((a, b) => b.b.committed - a.b.committed)
+                      .map(u => ({ u, b: leavePosition(u, requests, settings, new Date(Number(year), 11, 31)) }))
+                      .filter(({ b }) => b.taken > 0 || b.pending > 0)
+                      .sort((a, b) => a.b.balance - b.b.balance)
                       .map(({ u, b }) => (
                         <tr key={u.id}>
                           <td>{u.name}</td>
+                          <td className="num muted">{b.fullYear}</td>
                           <td className="num">{b.taken}</td>
                           <td className="num">{b.pending || <span className="empty">—</span>}</td>
-                          <td className={`num ${b.over ? "amber strong" : ""}`}>
-                            {b.remaining === null ? "∞" : b.remaining}
-                          </td>
+                          <td className={`num strong ${b.negative ? "amber" : ""}`}>{b.balance}</td>
                         </tr>
                       ))}
                   </tbody>
                 </table>
               </div>
+              <p className="tiny faint" style={{ marginTop: 12 }}>
+                Earned is the full year's entitlement by 31 December. Anything still
+                negative on that date is deducted from the December payroll or invoice.
+              </p>
             </Card>
           )}
         </div>

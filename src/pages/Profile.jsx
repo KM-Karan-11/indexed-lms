@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
-import { Card, Button, Field, Input, Textarea, Avatar, Meter, Spinner } from "../components/ui";
-import { balances, LEAVE_META, workingDays, parseHolidays, formatDate } from "../lib/leave";
+import { Card, Button, Field, Input, Textarea, Avatar, Balance, TypeBreakdown, Spinner } from "../components/ui";
+import { leavePosition, LEAVE_META, workingDays, parseHolidays, formatDate } from "../lib/leave";
 
 const PRIVATE_FIELDS = ["birthdate", "mobile", "city", "country", "emergencyName", "emergencyRelation", "emergencyPhone", "bio"];
 
@@ -44,10 +44,10 @@ export default function Profile({ me, users, requests, settings, actions, busy, 
 
   const holidays = useMemo(() => parseHolidays(settings), [settings]);
   const manager = users.find(u => u.id === me.manager);
-  const myBalances = useMemo(() => balances(me.id, requests, settings), [me.id, requests, settings]);
+  const position = useMemo(() => leavePosition(me, requests, settings), [me, requests, settings]);
   const mine = useMemo(() => requests.filter(r => r.userId === me.id), [requests, me.id]);
 
-  const takenThisYear = myBalances.reduce((sum, b) => sum + b.taken, 0);
+
 
   // Personal details live in a restricted subcollection — only this person and
   // admins can read them, so they are fetched separately from the roster doc.
@@ -201,20 +201,9 @@ export default function Profile({ me, users, requests, settings, actions, busy, 
 
         <aside className="layout-side">
           <Card className="pad-sm" title={`Your ${new Date().getFullYear()}`}>
-            <div className="big-number">{takenThisYear}<small> days taken</small></div>
-            <div className="stack" style={{ gap: 14, marginTop: 18 }}>
-              {myBalances.map(b => (
-                <Meter
-                  key={b.type}
-                  label={b.type}
-                  icon={LEAVE_META[b.type]?.icon}
-                  taken={b.taken}
-                  pending={b.pending}
-                  entitled={b.entitled}
-                  over={b.over}
-                />
-              ))}
-            </div>
+            <Balance position={position} />
+            <h3 style={{ marginTop: 20, fontSize: 15 }}>By type</h3>
+            <TypeBreakdown byType={position.byType} meta={LEAVE_META} />
           </Card>
 
           <Card className="pad-sm" title="Account">

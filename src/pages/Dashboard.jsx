@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { Card, Button, Meter, EmptyState } from "../components/ui";
+import { Card, Button, Balance, TypeBreakdown, EmptyState } from "../components/ui";
 import { RequestList, LeaveDetail, AwayList } from "../components/requests";
 import {
-  balances,
+  leavePosition,
+  noticeShortfall,
   parseHolidays,
   todayISO,
   outOn,
@@ -27,9 +28,9 @@ export default function Dashboard({ me, users, requests, settings, go, actions, 
     [requests, me.id]
   );
 
-  const myBalances = useMemo(
-    () => balances(me.id, requests, settings),
-    [me.id, requests, settings]
+  const position = useMemo(
+    () => leavePosition(me, requests, settings),
+    [me, requests, settings]
   );
 
   const awaitingMe = useMemo(
@@ -52,7 +53,7 @@ export default function Dashboard({ me, users, requests, settings, go, actions, 
     [holidays, today]
   );
 
-  const personal = myBalances.find(b => b.type === "Personal Leave");
+
 
   const daysUntil = iso => datesBetween(today, iso).length - 1;
 
@@ -75,9 +76,9 @@ export default function Dashboard({ me, users, requests, settings, go, actions, 
         <div>
           <div className="eyebrow">{greeting()}, {me.name?.split(" ")[0]}</div>
           <h1>
-            {personal && personal.remaining !== null
-              ? `${personal.remaining} day${personal.remaining === 1 ? "" : "s"} of leave left`
-              : "Your leave at a glance"}
+            {position.negative
+              ? `${Math.abs(position.balance)} day${Math.abs(position.balance) === 1 ? "" : "s"} overdrawn`
+              : `${position.balance} day${position.balance === 1 ? "" : "s"} of leave left`}
           </h1>
           <p className="lede">
             {upcoming
@@ -99,23 +100,32 @@ export default function Dashboard({ me, users, requests, settings, go, actions, 
 
       <div className="layout">
         <div className="stack-lg">
-          <Card title="Your balance" sub={`${new Date().getFullYear()} · working days, weekends and holidays excluded`}>
-            <div className="stack" style={{ gap: 18 }}>
-              {myBalances.map(b => (
-                <Meter
-                  key={b.type}
-                  label={b.type}
-                  icon={LEAVE_META[b.type]?.icon}
-                  taken={b.taken}
-                  pending={b.pending}
-                  entitled={b.entitled}
-                  over={b.over}
-                />
-              ))}
-            </div>
-            <p className="tiny faint" style={{ marginTop: 16 }}>
-              Solid bar is taken, faded is pending approval.
-            </p>
+          <Card
+            title="Your balance"
+            sub={`${position.year} · you earn 1.25 days a month, weekends and company holidays excluded`}
+          >
+            <Balance position={position} />
+            {position.negative && (
+              <p className="small amber" style={{ marginTop: 14 }}>
+                You're ahead of what you've earned. No pay is deducted now — the months
+                still to come fill the gap. Anything still negative on 31 December is
+                deducted then.
+              </p>
+            )}
+            {position.overAnnual > 0 && (
+              <p className="small amber" style={{ marginTop: 10 }}>
+                You've taken {position.overAnnual} day(s) beyond your full year's
+                entitlement, which is deducted at the next quarter-end.
+              </p>
+            )}
+            <h3 style={{ marginTop: 22, fontSize: 15 }}>This year, by type</h3>
+            <TypeBreakdown byType={position.byType} meta={LEAVE_META} />
+            {position.unpaid > 0 && (
+              <p className="tiny faint" style={{ marginTop: 10 }}>
+                {position.unpaid} day(s) of unpaid leave are recorded but never deducted
+                from your balance.
+              </p>
+            )}
           </Card>
 
           <Card

@@ -1,6 +1,6 @@
 import { collection, doc, getDocs, setDoc, updateDoc, deleteField, getDoc } from "firebase/firestore";
 import { db } from "./firebase";
-import { DEFAULT_ENTITLEMENTS } from "./leave";
+import { ACCRUAL_PER_MONTH, ANNUAL_ENTITLEMENT, POLICY_START } from "./leave";
 
 /*
  * One-time cleanup of v1 data, run from the Admin page by a signed-in admin.
@@ -40,14 +40,14 @@ export async function inspect() {
     withProfile: withProfile.length,
     needsLowercase: needsLowercase.length,
     needsActive: needsActive.length,
-    needsEntitlements: !settings.entitlements,
+    needsPolicy: settings.accrualPerMonth === undefined,
     needsAdminList: !Array.isArray(settings.admins) || settings.admins.length === 0,
     required:
       withPassword.length > 0 ||
       withProfile.length > 0 ||
       needsLowercase.length > 0 ||
       needsActive.length > 0 ||
-      !settings.entitlements ||
+      settings.accrualPerMonth === undefined ||
       !Array.isArray(settings.admins) ||
       settings.admins.length === 0,
   };
@@ -107,9 +107,16 @@ export async function run(onProgress = () => {}) {
   const settings = settingsSnap.exists() ? settingsSnap.data() : {};
   const patch = {};
 
-  if (!settings.entitlements) {
-    patch.entitlements = JSON.stringify(DEFAULT_ENTITLEMENTS);
-    say("Set default allowances: 24 personal, 12 sick.");
+  if (settings.accrualPerMonth === undefined) {
+    patch.accrualPerMonth = ACCRUAL_PER_MONTH;
+    patch.annualEntitlement = ANNUAL_ENTITLEMENT;
+    patch.policyStartDate = POLICY_START;
+    say(`Set the leave policy: ${ACCRUAL_PER_MONTH} days a month, ${ANNUAL_ENTITLEMENT} a year, from ${POLICY_START}.`);
+  }
+  // The old per-type allowances no longer mean anything.
+  if (settings.entitlements !== undefined) {
+    patch.entitlements = deleteField();
+    say("Removed the old per-type allowances.");
   }
 
   const admins = users

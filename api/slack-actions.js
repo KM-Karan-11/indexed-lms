@@ -186,7 +186,7 @@ export default async function handler(req, res) {
       ),
     ]);
 
-    if (approved) await slack.setOOO(employee.email, request.type, request.endDate);
+    if (approved) await slack.setOOO(employee.email, request.type, request.startDate, request.endDate);
 
     console.log(`${decision} ${requestId} by ${decider.email}`);
     return res.status(200).send("");

@@ -6,7 +6,9 @@ import {
   workingDays,
   formatRange,
   formatDate,
-  balances,
+  leavePosition,
+  noticeShortfall,
+  drawsOnAllowance,
   LEAVE_META,
   STATUSES,
   STATUS_LABEL,
@@ -90,7 +92,11 @@ export default function Approvals({ me, users, requests, settings, actions, busy
           {visible.map(request => {
             const employee = users.find(u => u.id === request.userId);
             const days = workingDays(request.startDate, request.endDate, holidays);
-            const bal = employee ? balances(employee.id, requests, settings).find(b => b.type === request.type) : null;
+            const pos = employee ? leavePosition(employee, requests, settings) : null;
+            const deducts = drawsOnAllowance(request.type);
+            const short = request.status === "pending"
+              ? noticeShortfall(request.startDate, days, holidays, request.createdAt?.slice(0, 10))
+              : null;
             const decidable = request.status === "pending" && (isAdmin || request.managerId === me.id);
 
             return (
@@ -107,13 +113,18 @@ export default function Approvals({ me, users, requests, settings, actions, busy
                       </div>
                       <div className="small" style={{ marginTop: 4 }}>
                         <b>{days}</b> working day{days === 1 ? "" : "s"}
-                        {bal && bal.entitled !== null && (
-                          <span className={bal.over ? "amber" : "muted"}>
-                            {" · "}{bal.taken} of {bal.entitled} {request.type.toLowerCase()} used this year
-                            {bal.over ? " · over allowance" : ""}
+                        {pos && deducts && (
+                          <span className={pos.balance - days < 0 ? "amber" : "muted"}>
+                            {" · "}balance {pos.balance}, would be {Number((pos.balance - days).toFixed(2))} after
                           </span>
                         )}
+                        {!deducts && <span className="muted">{" · "}not deducted from allowance</span>}
                       </div>
+                      {short && (
+                        <div className="small amber" style={{ marginTop: 3 }}>
+                          Short notice — {short.required.label} expected, {short.given} given.
+                        </div>
+                      )}
                       {request.reason && <p className="small req-note">“{request.reason}”</p>}
                       <div className="tiny faint" style={{ marginTop: 6 }}>
                         Submitted {formatDate(request.createdAt?.slice(0, 10))}

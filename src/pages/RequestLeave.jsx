@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Card, Button, Field, Input, Textarea, Avatar } from "../components/ui";
+import { Card, Button, Field, Input, Textarea, Avatar, Balance } from "../components/ui";
 import {
   LEAVE_TYPES,
   LEAVE_META,
@@ -7,7 +7,9 @@ import {
   workingDays,
   calendarDays,
   datesBetween,
-  balances,
+  leavePosition,
+  drawsOnAllowance,
+  noticeShortfall,
   findOverlap,
   teammatesAway,
   formatDate,
@@ -33,9 +35,12 @@ export default function RequestLeave({ me, users, requests, settings, go, action
   const working = valid ? workingDays(start, end, holidays) : 0;
   const calendar = valid ? calendarDays(start, end) : 0;
 
-  const myBalance = useMemo(
-    () => balances(me.id, requests, settings).find(b => b.type === type),
-    [me.id, requests, settings, type]
+  const position = useMemo(() => leavePosition(me, requests, settings), [me, requests, settings]);
+  const deducts = drawsOnAllowance(type);
+
+  const shortNotice = useMemo(
+    () => (valid && working > 0 ? noticeShortfall(start, working, holidays) : null),
+    [valid, working, start, holidays]
   );
 
   const overlap = useMemo(
@@ -59,8 +64,8 @@ export default function RequestLeave({ me, users, requests, settings, go, action
     };
   }, [valid, start, end, holidays]);
 
-  const wouldExceed =
-    myBalance?.entitled !== null && myBalance !== undefined && myBalance.committed + working > myBalance.entitled;
+  // After this request, where would they stand?
+  const after = deducts ? Number((position.projected - working).toFixed(2)) : position.projected;
 
   const submit = async () => {
     setError("");
@@ -177,28 +182,34 @@ export default function RequestLeave({ me, users, requests, settings, go, action
         </div>
 
         <aside className="layout-side">
-          <Card className="pad-sm" title={`${type} balance`}>
-            {myBalance && (
-              <>
-                <div className="big-number">
-                  {myBalance.remaining === null ? "∞" : Math.max(0, myBalance.remaining)}
-                  <small> left</small>
-                </div>
-                <p className="small muted" style={{ marginTop: 6 }}>
-                  {myBalance.taken} taken
-                  {myBalance.pending > 0 && `, ${myBalance.pending} pending`}
-                  {myBalance.entitled !== null && ` of ${myBalance.entitled}`}
-                </p>
-                {valid && working > 0 && myBalance.entitled !== null && (
-                  <p className={`small ${wouldExceed ? "amber" : "muted"}`} style={{ marginTop: 10 }}>
-                    {wouldExceed
-                      ? `This request would put you ${myBalance.committed + working - myBalance.entitled} day(s) over. You can still submit it — your manager will see the same.`
-                      : `After this: ${myBalance.entitled - myBalance.committed - working} day(s) left.`}
-                  </p>
-                )}
-              </>
+          <Card className="pad-sm" title="Your balance">
+            <Balance position={position} compact />
+            {!deducts && (
+              <p className="small muted" style={{ marginTop: 12 }}>
+                {type} doesn't come out of your allowance — it's recorded, not deducted.
+              </p>
+            )}
+            {deducts && valid && working > 0 && (
+              <p className={`small ${after < 0 ? "amber" : "muted"}`} style={{ marginTop: 12 }}>
+                {after < 0
+                  ? `After this you'd be ${Math.abs(after)} day(s) overdrawn. That's allowed — no pay is deducted now, and the months ahead fill the gap.`
+                  : `After this you'd have ${after} day(s) left.`}
+              </p>
             )}
           </Card>
+
+          {shortNotice && (
+            <Card className="pad-sm warn" title="Short notice">
+              <p className="small">
+                The policy asks for <b>{shortNotice.required.label}</b> for leave of{" "}
+                {working >= 3 ? "3 days or more" : "1–2 days"}. You're giving{" "}
+                {shortNotice.given}.
+              </p>
+              <p className="tiny faint" style={{ marginTop: 8 }}>
+                You can still submit — your manager will see that notice was short.
+              </p>
+            </Card>
+          )}
 
           {overlap && (
             <Card className="pad-sm warn" title="Clashes with your own leave">

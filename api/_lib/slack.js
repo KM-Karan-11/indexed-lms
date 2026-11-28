@@ -147,16 +147,34 @@ export async function channel(text) {
   }
 }
 
-export async function setOOO(userIdOrEmail, leaveType, endDate) {
+/**
+ * Set someone's Slack status for approved leave.
+ *
+ * The handbook describes two states: "Upcoming out of office" once leave is
+ * approved, and "Out of office" from the first day off. Slack has no way to
+ * schedule a change, so the wording is chosen from where the leave sits today
+ * and the status expires on the last day. Leave approved in advance therefore
+ * reads as Upcoming until someone updates it — which the out-of-office
+ * checklist already asks people to do on their first day off.
+ */
+export async function setOOO(userIdOrEmail, leaveType, startDate, endDate) {
   const userId = userIdOrEmail?.startsWith?.("U")
     ? userIdOrEmail
     : await lookupUserId(userIdOrEmail);
   if (!userId) return;
+
+  const today = new Date().toLocaleDateString("en-CA");
+  const started = !startDate || startDate <= today;
+  const pretty = iso =>
+    new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+
   const expiry = Math.floor(new Date(`${endDate}T23:59:59Z`).getTime() / 1000);
   const res = await slackPost("users.profile.set", {
     user: userId,
     profile: {
-      status_text: `OOO – ${leaveType}`,
+      status_text: started
+        ? `Out of office – back ${pretty(endDate)}`
+        : `Upcoming out of office – ${pretty(startDate)} to ${pretty(endDate)}`,
       status_emoji: `:${OOO_EMOJI[leaveType] || "palm_tree"}:`,
       status_expiration: Number.isFinite(expiry) ? expiry : 0,
     },

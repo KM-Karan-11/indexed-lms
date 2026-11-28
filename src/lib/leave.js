@@ -15,13 +15,27 @@ export const LEAVE_META = {
   Others: { icon: "✨", blurb: "Anything that doesn't fit the rest" },
 };
 
-/** Annual allowance per type. `null` means uncapped — tracked, never blocked. */
-export const DEFAULT_ENTITLEMENTS = {
-  "Personal Leave": 24,
-  "Sick Leave": 12,
-  "Unpaid Leave": null,
-  Others: null,
-};
+/*
+ * Leave policy (effective April 2026)
+ * ───────────────────────────────────
+ * Everyone earns a single pooled allowance: 1.25 days per month, 15 a year.
+ * Personal and sick leave both draw on it. Unpaid Leave does not — it is
+ * tracked, never deducted. The leave year starts on 1 January; someone who
+ * joins mid-year starts earning from their joining month.
+ *
+ * Going negative is allowed and deducts no pay at the time: later months fill
+ * the gap. Pay is only affected at quarter-end (if the full 15 is already
+ * spent), at year-end (any remaining negative), or on final settlement.
+ */
+
+export const ACCRUAL_PER_MONTH = 1.25;
+export const ANNUAL_ENTITLEMENT = 15;
+export const POLICY_START = "2026-04-01";
+
+/** Leave types that come out of the paid allowance. */
+export const PAID_TYPES = ["Personal Leave", "Sick Leave"];
+
+export const drawsOnAllowance = type => PAID_TYPES.includes(type);
 
 export const STATUSES = ["pending", "approved", "rejected", "cancelled"];
 
@@ -110,51 +124,127 @@ export function workingDaysInYear(request, year, holidays = []) {
   ).length;
 }
 
-/* ── Balances ───────────────────────────────────────────────────────────── */
+/* ── Accrual and balances ───────────────────────────────────────────────── */
 
-export function entitlements(settings) {
-  const stored = settings?.entitlements;
-  let parsed = {};
-  if (stored) {
-    try {
-      parsed = typeof stored === "string" ? JSON.parse(stored) : stored;
-    } catch {
-      parsed = {};
-    }
-  }
-  return { ...DEFAULT_ENTITLEMENTS, ...parsed };
+export function policy(settings) {
+  return {
+    perMonth: Number(settings?.accrualPerMonth ?? ACCRUAL_PER_MONTH),
+    annual: Number(settings?.annualEntitlement ?? ANNUAL_ENTITLEMENT),
+    startDate: settings?.policyStartDate || POLICY_START,
+  };
 }
 
 /**
- * A person's leave position for one year.
+ * Days earned so far this year.
  *
- * `taken` counts approved leave; `pending` counts what's awaiting a decision so
- * nobody books themselves past their allowance while a request is in flight.
+ * Earning begins at whichever is latest: 1 January, the month the policy took
+ * effect, or the month the person joined. Each month's 1.25 lands at the start
+ * of that month, so by the end of April someone who has been here all year has
+ * earned 5 days (4 x 1.25) — the worked example in the policy.
  */
-export function balances(userId, requests, settings, year = new Date().getFullYear()) {
-  const holidays = parseHolidays(settings);
-  const allowance = entitlements(settings);
-  const mine = requests.filter(r => r.userId === userId);
+export function accruedDays(user, settings, asOf = new Date()) {
+  const { perMonth, startDate } = policy(settings);
+  const year = asOf.getFullYear();
 
-  return LEAVE_TYPES.map(type => {
-    const ofType = mine.filter(r => r.type === type);
-    const taken = ofType
-      .filter(r => r.status === "approved")
-      .reduce((sum, r) => sum + workingDaysInYear(r, year, holidays), 0);
-    const pending = ofType
-      .filter(r => r.status === "pending")
-      .reduce((sum, r) => sum + workingDaysInYear(r, year, holidays), 0);
-    const entitled = allowance[type] ?? null;
-    return {
-      type,
-      entitled,
-      taken,
-      pending,
-      committed: taken + pending,
-      remaining: entitled === null ? null : entitled - taken - pending,
-      over: entitled !== null && taken + pending > entitled,
-    };
-  });
+  const policyStart = parseISO(startDate);
+  if (policyStart.getFullYear() > year) return 0;
+
+  // Candidate start months, as month indexes within `year`.
+  let startMonth = 0; // January
+  if (policyStart.getFullYear() === year) startMonth = Math.max(startMonth, policyStart.getMonth());
+  if (user?.joinedAt) {
+    const joined = parseISO(user.joinedAt);
+    if (joined.getFullYear() > year) return 0;
+    if (joined.getFullYear() === year) startMonth = Math.max(startMonth, joined.getMonth());
+  }
+
+  const monthsEarned = asOf.getMonth() - startMonth + 1;
+  return Math.max(0, Number((monthsEarned * perMonth).toFixed(2)));
+}
+
+/** Full-year entitlement for this person, pro-rated if they started mid-year. */
+export function yearEntitlement(user, settings, year = new Date().getFullYear()) {
+  const december = new Date(year, 11, 31);
+  return accruedDays(user, settings, december);
+}
+
+/**
+ * Someone's leave position for a year, as the policy defines it.
+ *
+ * Personal and sick leave draw on one pooled allowance. Unpaid Leave and
+ * Others are tracked but never deducted. Going negative is allowed — later
+ * months fill the gap — so `balance` is deliberately allowed below zero.
+ */
+export function leavePosition(user, requests, settings, asOf = new Date()) {
+  const holidays = parseHolidays(settings);
+  const year = asOf.getFullYear();
+  const { annual } = policy(settings);
+  const mine = requests.filter(r => r.userId === user?.id);
+
+  const sum = (list) => list.reduce((t, r) => t + workingDaysInYear(r, year, holidays), 0);
+
+  const paid = mine.filter(r => drawsOnAllowance(r.type));
+  const taken = sum(paid.filter(r => r.status === "approved"));
+  const pending = sum(paid.filter(r => r.status === "pending"));
+  const unpaid = sum(mine.filter(r => !drawsOnAllowance(r.type) && r.status === "approved"));
+
+  const accrued = accruedDays(user, settings, asOf);
+  const fullYear = yearEntitlement(user, settings, year);
+  const balance = Number((accrued - taken).toFixed(2));
+  const projected = Number((accrued - taken - pending).toFixed(2));
+
+  const byType = LEAVE_TYPES.map(type => ({
+    type,
+    taken: sum(mine.filter(r => r.type === type && r.status === "approved")),
+    pending: sum(mine.filter(r => r.type === type && r.status === "pending")),
+  }));
+
+  return {
+    year,
+    accrued,       // earned so far this year
+    fullYear,      // what they will have earned by 31 December
+    taken,         // approved personal + sick, in working days
+    pending,       // awaiting a decision
+    unpaid,        // approved unpaid / other leave, never deducted
+    balance,       // accrued - taken; negative is allowed
+    projected,     // balance if everything pending is approved
+    annual,        // the headline 15
+    negative: balance < 0,
+    // Taking more than the full year's entitlement is what triggers a
+    // quarter-end deduction; a negative balance alone does not.
+    overAnnual: Number(Math.max(0, taken - fullYear).toFixed(2)),
+    byType,
+  };
+}
+
+/* ── Notice periods ─────────────────────────────────────────────────────── */
+
+/** The policy asks for 3 working days' notice for 1-2 days off, 2 weeks for 3+. */
+export function noticeRequired(leaveDays) {
+  return leaveDays >= 3
+    ? { kind: "calendar", amount: 14, label: "2 weeks" }
+    : { kind: "working", amount: 3, label: "3 working days" };
+}
+
+/** How much notice is actually being given, counted to the first day off. */
+export function noticeGiven(startISO, holidays = [], from = todayISO()) {
+  if (!startISO || startISO <= from) return { working: 0, calendar: 0 };
+  const span = datesBetween(from, startISO).slice(0, -1); // exclude the leave day itself
+  const skip = holidayDateSet(holidays);
+  return {
+    calendar: span.length,
+    working: span.filter(iso => !isWeekend(parseISO(iso)) && !skip.has(iso)).length,
+  };
+}
+
+/** Null when the notice period is met, otherwise what is short. */
+export function noticeShortfall(startISO, leaveDays, holidays = [], from = todayISO()) {
+  if (!startISO || leaveDays <= 0) return null;
+  const required = noticeRequired(leaveDays);
+  const given = noticeGiven(startISO, holidays, from);
+  const actual = required.kind === "calendar" ? given.calendar : given.working;
+  if (actual >= required.amount) return null;
+  return { required, given: actual, short: required.amount - actual };
 }
 
 /* ── Conflicts & overlaps ───────────────────────────────────────────────── */

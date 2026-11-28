@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Card, Button, Field, Input, Select, Avatar, Modal, EmptyState, StatusTag } from "../components/ui";
-import { LEAVE_TYPES, LEAVE_META, entitlements, balances, formatDate } from "../lib/leave";
+import { policy, leavePosition, formatDate } from "../lib/leave";
 import { inspect, run as runMigration } from "../lib/migrate";
 
 /* Shown only while v1 data still needs tidying. Runs as the signed-in admin,
@@ -34,7 +34,7 @@ function FinishSetup({ notify }) {
     state.withPassword && `${state.withPassword} stored password${state.withPassword === 1 ? "" : "s"} to delete`,
     state.withProfile && `${state.withProfile} set${state.withProfile === 1 ? "" : "s"} of personal details to move into restricted storage`,
     state.needsLowercase && `${state.needsLowercase} email address${state.needsLowercase === 1 ? "" : "es"} to normalise`,
-    state.needsEntitlements && "leave allowances to set",
+    state.needsPolicy && "the leave policy (1.25 days a month, 15 a year)",
     state.needsAdminList && "the admin list the security rules read",
   ].filter(Boolean) : [];
 
@@ -77,9 +77,9 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
   const [tab, setTab] = useState("people");
   const [form, setForm] = useState({ name: "", email: "", role: "member", manager: "" });
   const [editing, setEditing] = useState(null);
-  const [editForm, setEditForm] = useState({ role: "member", manager: "", active: true });
+  const [editForm, setEditForm] = useState({ role: "member", manager: "", active: true, joinedAt: "" });
   const [error, setError] = useState("");
-  const [allowance, setAllowance] = useState(() => entitlements(settings));
+  const [rules, setRules] = useState(() => policy(settings));
 
   const managers = useMemo(
     () => users.filter(u => ["manager", "admin"].includes(u.role)).sort((a, b) => (a.name || "").localeCompare(b.name || "")),
@@ -114,7 +114,12 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
 
   const openEdit = user => {
     setEditing(user);
-    setEditForm({ role: user.role || "member", manager: user.manager || "", active: user.active !== false });
+    setEditForm({
+      role: user.role || "member",
+      manager: user.manager || "",
+      active: user.active !== false,
+      joinedAt: user.joinedAt || "",
+    });
   };
 
   const saveEdit = async () => {
@@ -122,6 +127,7 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
       role: editForm.role,
       manager: editForm.manager || null,
       active: editForm.active,
+      joinedAt: editForm.joinedAt || null,
     });
     if (ok) setEditing(null);
   };
@@ -136,13 +142,12 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
     await actions.removeUser(user.id);
   };
 
-  const saveAllowance = async () => {
-    const cleaned = {};
-    LEAVE_TYPES.forEach(t => {
-      const v = allowance[t];
-      cleaned[t] = v === "" || v === null || v === undefined ? null : Math.max(0, Number(v));
+  const savePolicy = async () => {
+    await actions.savePolicy({
+      accrualPerMonth: Math.max(0, Number(rules.perMonth) || 0),
+      annualEntitlement: Math.max(0, Number(rules.annual) || 0),
+      policyStartDate: rules.startDate,
     });
-    await actions.saveEntitlements(cleaned);
   };
 
   return (
@@ -171,6 +176,9 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
                 ))}
               </Select>
             </Field>
+            <Field label="Joined Indexed" hint="Someone who joined mid-year earns leave from their joining month.">
+              <Input type="date" value={editForm.joinedAt} onChange={e => setEditForm({ ...editForm, joinedAt: e.target.value })} />
+            </Field>
             <Field label="Access" hint="Deactivating blocks sign-in but keeps all their leave history.">
               <Select value={editForm.active ? "active" : "inactive"} onChange={e => setEditForm({ ...editForm, active: e.target.value === "active" })}>
                 <option value="active">Active</option>
@@ -198,7 +206,7 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
 
       <div className="subnav">
         <button aria-current={tab === "people" ? "page" : undefined} onClick={() => setTab("people")}>People</button>
-        <button aria-current={tab === "allowances" ? "page" : undefined} onClick={() => setTab("allowances")}>Allowances</button>
+        <button aria-current={tab === "allowances" ? "page" : undefined} onClick={() => setTab("allowances")}>Leave policy</button>
       </div>
 
       {tab === "people" && (
@@ -209,13 +217,13 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
                 <table className="data wide">
                   <thead>
                     <tr>
-                      <th>Person</th><th>Role</th><th>Reports to</th><th className="num">Leave taken</th><th className="num">Actions</th>
+                      <th>Person</th><th>Role</th><th>Reports to</th><th className="num">Balance</th><th className="num">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
                     {sorted.map(user => {
                       const manager = users.find(u => u.id === user.manager);
-                      const bal = balances(user.id, requests, settings).find(b => b.type === "Personal Leave");
+                      const bal = leavePosition(user, requests, settings);
                       const inactive = user.active === false;
                       return (
                         <tr key={user.id} style={inactive ? { opacity: 0.5 } : undefined}>
@@ -239,8 +247,8 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
                             )}
                           </td>
                           <td className={manager ? "" : "empty"}>{manager?.name || "—"}</td>
-                          <td className="num">
-                            {bal ? `${bal.taken}${bal.entitled !== null ? ` / ${bal.entitled}` : ""}` : "—"}
+                          <td className={`num ${bal?.negative ? "amber strong" : ""}`}>
+                            {bal ? bal.balance : "—"}
                           </td>
                           <td className="num nowrap">
                             <Button size="sm" onClick={() => openEdit(user)} disabled={busy}>Edit</Button>{" "}
@@ -298,51 +306,91 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
       {tab === "allowances" && (
         <div className="layout">
           <div className="stack-lg">
-            <Card title="Annual allowances" sub="Days per person, per calendar year. Leave a field empty for no cap.">
-              <div className="stack" style={{ gap: 16 }}>
-                {LEAVE_TYPES.map(type => (
-                  <div className="form-row" key={type} style={{ alignItems: "center" }}>
-                    <div style={{ flex: "1 1 220px" }}>
-                      <b style={{ fontWeight: 600 }}>{LEAVE_META[type].icon} {type}</b>
-                      <div className="tiny muted">{LEAVE_META[type].blurb}</div>
-                    </div>
-                    <Field label="Days per year">
-                      <Input
-                        type="number"
-                        min="0"
-                        max="365"
-                        className="input compact"
-                        value={allowance[type] ?? ""}
-                        placeholder="No cap"
-                        onChange={e => setAllowance({ ...allowance, [type]: e.target.value === "" ? null : e.target.value })}
-                      />
-                    </Field>
-                  </div>
-                ))}
+            <Card
+              title="Leave policy"
+              sub="Everyone earns one pooled allowance. Personal and sick leave both come out of it; unpaid leave never does."
+            >
+              <div className="form-row">
+                <Field label="Days earned per month" hint="Policy: 1.25">
+                  <Input
+                    type="number" step="0.25" min="0" max="31"
+                    value={rules.perMonth}
+                    onChange={e => setRules({ ...rules, perMonth: e.target.value })}
+                  />
+                </Field>
+                <Field label="Days per full year" hint="Policy: 15">
+                  <Input
+                    type="number" step="0.5" min="0" max="365"
+                    value={rules.annual}
+                    onChange={e => setRules({ ...rules, annual: e.target.value })}
+                  />
+                </Field>
+                <Field label="Policy in effect from" hint="Accrual starts here, or later for mid-year joiners.">
+                  <Input
+                    type="date"
+                    value={rules.startDate}
+                    onChange={e => setRules({ ...rules, startDate: e.target.value })}
+                  />
+                </Field>
               </div>
-              <div className="row" style={{ marginTop: 20 }}>
-                <Button variant="primary" onClick={saveAllowance} disabled={busy}>Save allowances</Button>
-                <Button onClick={() => setAllowance(entitlements(settings))} disabled={busy}>Reset</Button>
+
+              <div className="row" style={{ marginTop: 18 }}>
+                <Button variant="primary" onClick={savePolicy} disabled={busy}>Save policy</Button>
+                <Button onClick={() => setRules(policy(settings))} disabled={busy}>Reset</Button>
               </div>
-              <p className="tiny faint" style={{ marginTop: 14 }}>
-                Allowances are advisory — going over shows a warning to the person and their manager, but never blocks a request.
-              </p>
+
+              <div className="notice" style={{ marginTop: 22 }}>
+                <b style={{ fontWeight: 600 }}>How this is applied</b>
+                <ul className="small muted" style={{ margin: "8px 0 0", paddingLeft: 20 }}>
+                  <li>Leave accrues at the start of each month from the date above.</li>
+                  <li>Someone who joined later earns from their joining month — set that on their profile.</li>
+                  <li>Weekends and company holidays inside a leave span are never deducted.</li>
+                  <li>Negative balances are allowed and block nothing. Pay is a payroll decision, not an LMS one.</li>
+                </ul>
+              </div>
             </Card>
           </div>
 
           <aside className="layout-side">
-            <Card className="pad-sm" title="Who's over">
+            <Card className="pad-sm" title="Negative balances">
+              {(() => {
+                const owing = users
+                  .map(u => ({ u, b: leavePosition(u, requests, settings) }))
+                  .filter(({ b }) => b.negative)
+                  .sort((a, b) => a.b.balance - b.b.balance);
+                if (!owing.length) return <p className="muted small">Nobody is overdrawn.</p>;
+                return (
+                  <>
+                    {owing.map(({ u, b }) => (
+                      <div className="out-row" key={u.id}>
+                        <Avatar user={u} size={28} />
+                        <span className="who">
+                          <b>{u.name}</b>
+                          <small className="amber">{b.balance} days</small>
+                        </span>
+                      </div>
+                    ))}
+                    <p className="tiny faint" style={{ marginTop: 12 }}>
+                      Anything still negative on 31 December is deducted from that month's
+                      payroll or invoice.
+                    </p>
+                  </>
+                );
+              })()}
+            </Card>
+
+            <Card className="pad-sm" title="Over the full year">
               {(() => {
                 const over = users
-                  .map(u => ({ u, b: balances(u.id, requests, settings).find(x => x.type === "Personal Leave") }))
-                  .filter(({ b }) => b?.over);
-                if (!over.length) return <p className="muted small">Nobody is over their allowance.</p>;
+                  .map(u => ({ u, b: leavePosition(u, requests, settings) }))
+                  .filter(({ b }) => b.overAnnual > 0);
+                if (!over.length) return <p className="muted small">Nobody has exceeded their year's entitlement.</p>;
                 return over.map(({ u, b }) => (
                   <div className="out-row" key={u.id}>
                     <Avatar user={u} size={28} />
                     <span className="who">
                       <b>{u.name}</b>
-                      <small className="amber">{b.committed} of {b.entitled} days</small>
+                      <small className="amber">{b.overAnnual} days over — deducted at quarter-end</small>
                     </span>
                   </div>
                 ));

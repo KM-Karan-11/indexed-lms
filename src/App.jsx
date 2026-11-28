@@ -288,14 +288,14 @@ function Workspace() {
         }
       }),
 
-      saveEntitlements: withBusy(async map => {
+      savePolicy: withBusy(async patch => {
         try {
-          await setDoc(doc(db, "settings", "main"), { entitlements: JSON.stringify(map) }, { merge: true });
-          notify("Allowances updated.");
+          await setDoc(doc(db, "settings", "main"), patch, { merge: true });
+          notify("Leave policy updated.");
           return true;
         } catch (err) {
-          console.error("Entitlement save failed:", err);
-          notify("Couldn't save the allowances.", "error");
+          console.error("Policy save failed:", err);
+          notify("Couldn't save the policy.", "error");
           return false;
         }
       }),
