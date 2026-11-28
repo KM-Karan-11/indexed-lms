@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Card, Button, Field, Input, Textarea, Avatar, Balance } from "../components/ui";
+import Calendar from "../components/Calendar";
 import {
   LEAVE_TYPES,
   LEAVE_META,
@@ -119,18 +120,30 @@ export default function RequestLeave({ me, users, requests, settings, go, action
             </div>
           </Card>
 
-          <Card title="Dates">
-            <div className="form-row">
-              <Field label="First day off">
-                <Input type="date" value={start} min={undefined} onChange={e => {
-                  setStart(e.target.value);
-                  if (end && e.target.value > end) setEnd(e.target.value);
-                }} />
-              </Field>
-              <Field label="Last day off">
-                <Input type="date" value={end} min={start || undefined} onChange={e => setEnd(e.target.value)} />
-              </Field>
-            </div>
+          <Card title="Dates" sub="Click your first day off, then your last. Company holidays are marked — they're never deducted.">
+            <Calendar
+              start={start}
+              end={end}
+              onChange={(s, e) => { setStart(s); setEnd(e); setError(""); }}
+              holidays={holidays}
+              myRequests={requests.filter(r => r.userId === me.id)}
+              teamAway={requests.filter(r => r.userId !== me.id && r.status === "approved")}
+            />
+
+            <details style={{ marginTop: 16 }}>
+              <summary className="small muted" style={{ cursor: "pointer" }}>Or type the dates</summary>
+              <div className="form-row" style={{ marginTop: 12 }}>
+                <Field label="First day off">
+                  <Input type="date" value={start} onChange={e => {
+                    setStart(e.target.value);
+                    if (end && e.target.value > end) setEnd(e.target.value);
+                  }} />
+                </Field>
+                <Field label="Last day off">
+                  <Input type="date" value={end} min={start || undefined} onChange={e => setEnd(e.target.value)} />
+                </Field>
+              </div>
+            </details>
 
             {valid && (
               <div className="inner-card" style={{ marginTop: 16 }}>
