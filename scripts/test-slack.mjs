@@ -59,6 +59,7 @@ const call = async (method, body, token = TOKEN) => {
 
 const pass = (l, d = "") => console.log(`  PASS  ${l}${d ? ` — ${d}` : ""}`);
 const fail = (l, fix) => { console.log(`  FAIL  ${l}`); if (fix) console.log(`        → ${fix}`); failures++; };
+const info = (l, d = "") => console.log(`  ..    ${l}${d ? ` — ${d}` : ""}`);
 let failures = 0;
 
 console.log("\nIndexed LMS — Slack check\n" + "=".repeat(46));
