@@ -23,6 +23,8 @@ export default function Dashboard({ me, users, requests, settings, go, actions, 
   const [open, setOpen] = useState(null);
   const holidays = useMemo(() => holidaysFor(me, settings), [me, settings]);
   const today = todayISO();
+  // Who else is off is management information, not everyone's business.
+  const canSeeTeam = ["admin", "manager"].includes(me.role);
 
   const mine = useMemo(
     () => requests.filter(r => r.userId === me.id).sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || "")),
@@ -157,9 +159,11 @@ export default function Dashboard({ me, users, requests, settings, go, actions, 
         </div>
 
         <aside className="layout-side">
-          <Card className="pad-sm" title="Off today">
-            <AwayList requests={awayToday} users={users} />
-          </Card>
+          {canSeeTeam && (
+            <Card className="pad-sm" title="Off today">
+              <AwayList requests={awayToday} users={users} />
+            </Card>
+          )}
 
           {upcoming && (
             <Card className="pad-sm accent" title="Before you go">

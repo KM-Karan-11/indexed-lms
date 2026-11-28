@@ -4,7 +4,7 @@ export const NAV = [
   { id: "dashboard", label: "Dashboard", icon: "◼", roles: ["admin", "manager", "member"], mobile: true },
   { id: "request", label: "Request leave", short: "Request", icon: "✈", roles: ["admin", "manager", "member"], mobile: true },
   { id: "approvals", label: "Approvals", icon: "✓", roles: ["admin", "manager"], mobile: true },
-  { id: "team", label: "Team", icon: "☰", roles: ["admin", "manager", "member"], mobile: false },
+  { id: "team", label: "Team", icon: "☰", roles: ["admin", "manager"], mobile: false },
   { id: "analytics", label: "Analytics", icon: "▤", roles: ["admin"], mobile: false },
   { id: "holidays", label: "Holidays", icon: "★", roles: ["admin", "manager", "member"], mobile: true },
   { id: "admin", label: "Admin", icon: "⚙", roles: ["admin"], mobile: false },

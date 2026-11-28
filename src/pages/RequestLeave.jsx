@@ -51,9 +51,12 @@ export default function RequestLeave({ me, users, requests, settings, go, action
     [valid, requests, me.id, start, end]
   );
 
+  // Only managers and admins see who else is away.
+  const canSeeTeam = ["admin", "manager"].includes(me.role);
+
   const away = useMemo(
-    () => (valid ? teammatesAway(requests, me.id, start, end) : []),
-    [valid, requests, me.id, start, end]
+    () => (valid && canSeeTeam ? teammatesAway(requests, me.id, start, end) : []),
+    [valid, canSeeTeam, requests, me.id, start, end]
   );
 
   // Holidays and weekends inside the chosen span, so the day count is explicable.
@@ -102,7 +105,7 @@ export default function RequestLeave({ me, users, requests, settings, go, action
             {manager ? `This goes to ${manager.name} for approval.` : "No manager is assigned to you yet — an admin will pick this up."}
           </p>
           <p className="small" style={{ marginTop: 10 }}>
-            You earn 1.25 days a month, 15 a year.{" "}
+            You earn 1.25 days a month.{" "}
             <a href={links.policy} target="_blank" rel="noreferrer">Read the leave policy</a>
             {" · "}
             <a href={links.handbook} target="_blank" rel="noreferrer">How to request leave</a>
@@ -135,7 +138,7 @@ export default function RequestLeave({ me, users, requests, settings, go, action
               onChange={(s, e) => { setStart(s); setEnd(e); setError(""); }}
               holidays={holidays}
               myRequests={requests.filter(r => r.userId === me.id)}
-              teamAway={requests.filter(r => r.userId !== me.id && r.status === "approved")}
+              teamAway={canSeeTeam ? requests.filter(r => r.userId !== me.id && r.status === "approved") : []}
             />
 
             <details style={{ marginTop: 16 }}>
