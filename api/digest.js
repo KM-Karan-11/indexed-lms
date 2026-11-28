@@ -74,6 +74,12 @@ export default async function handler(req, res) {
     return res.status(401).json({ error: "unauthorised" });
   }
 
+  // `?to=` sends this run somewhere else — a Slack user id delivers it as a
+  // DM. For checking a change before the whole team sees it. Only reachable
+  // with the cron secret, so it cannot be used to spam anyone.
+  const target = (req.query?.to || "").trim() || CHANNEL;
+  const isPreview = target !== CHANNEL;
+
   try {
     const token = await botIdToken();
     const [users, requests, settingsDocs] = await Promise.all([
@@ -89,7 +95,13 @@ export default async function handler(req, res) {
 
     if (!offToday.length && !comingUp.length && !backToday.length) {
       console.log("Nobody off or returning — not posting.");
-      return res.status(200).json({ ok: true, posted: false, reason: "quiet day" });
+      if (isPreview) {
+        await slack.postToChannel(
+          target,
+          "Digest preview: nobody is off today and nobody is off in the next week, so on a real weekday morning this would post nothing at all."
+        );
+      }
+      return res.status(200).json({ ok: true, posted: false, reason: "quiet day", preview: isPreview });
     }
 
     const lines = [];
@@ -138,7 +150,9 @@ export default async function handler(req, res) {
         elements: [
           {
             type: "mrkdwn",
-            text: `Book or check your own leave in <${APP_URL}|Indexed LMS>. Heading off? Post your cover here too.`,
+            text: isPreview
+              ? `:test_tube: Preview, sent only to you. The real one goes to ${CHANNEL} on weekdays at 10:00 IST.`
+              : `Book or check your own leave in <${APP_URL}|Indexed LMS>. Heading off? Post your cover here too.`,
           },
         ],
       },
@@ -149,7 +163,7 @@ export default async function handler(req, res) {
         ? `${offToday.length} off today` + (comingUp.length ? `, ${comingUp.length} coming up` : "")
         : `${comingUp.length} off in the next week`;
 
-    const posted = await slack.postToChannel(CHANNEL, `${heading} — ${summary}`, blocks);
+    const posted = await slack.postToChannel(target, `${heading} — ${summary}`, blocks);
 
     if (!posted.ok) {
       console.error("Digest not posted:", posted.error);
