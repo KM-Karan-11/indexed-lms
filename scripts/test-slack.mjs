@@ -66,8 +66,23 @@ console.log("\nIndexed LMS — Slack check\n" + "=".repeat(46));
 /* 1 ─ Does the token work at all? */
 console.log("\n1. Bot token");
 const auth = await call("auth.test");
-if (auth.ok) pass(`connected to ${auth.team}`, `as ${auth.user}`);
-else { fail(`token rejected: ${auth.error}`, "Check SLACK_BOT_TOKEN in Vercel."); process.exit(1); }
+if (!auth.ok) { fail(`token rejected: ${auth.error}`, "Check SLACK_BOT_TOKEN in Vercel."); process.exit(1); }
+
+/* A bot token identifies a bot; a user token identifies a person. Mixing them
+   up produces a cascade of confusing "missing scope" errors, so say plainly
+   which one is in the box. */
+if (!auth.bot_id) {
+  fail(
+    `SLACK_BOT_TOKEN holds a USER token — it is signed in as "${auth.user}", a person`,
+    "You've pasted the xoxp- token over the bot one. They are two different tokens:\n" +
+    "          SLACK_BOT_TOKEN  = xoxb-...  (Bot User OAuth Token)\n" +
+    "          SLACK_USER_TOKEN = xoxp-...  (User OAuth Token)\n" +
+    "        Both are on the same Slack OAuth & Permissions page."
+  );
+  console.log("\nNothing else can be checked until the bot token is put back.\n");
+  process.exit(1);
+}
+pass(`connected to ${auth.team}`, `as ${auth.user}`);
 
 /* 2 ─ Scopes. The app needs four; the LMS fails quietly without them. */
 console.log("\n2. Scopes");
