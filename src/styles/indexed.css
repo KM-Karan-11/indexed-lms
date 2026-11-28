@@ -68,6 +68,16 @@ h1, h2, h3, p { margin: 0; }
   font-weight: 600; flex-shrink: 0; overflow: hidden; object-fit: cover;
 }
 
+/* ── Admin "view as" strip, under the header ────────────────────────────── */
+.view-as-bar {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: 12px; flex-wrap: wrap; font-size: 13px;
+  padding: 10px max(16px, calc((100% - 1240px) / 2 + 32px));
+  background: var(--amber-wash); border-bottom: 1px solid var(--amber-line);
+  color: var(--amber);
+}
+.view-as-bar b { font-weight: 700; }
+
 /* ── Page shell ─────────────────────────────────────────────────────────── */
 .page { max-width: 1240px; margin: 0 auto; padding: 32px 32px 96px; display: flex; flex-direction: column; gap: 24px; }
 .page-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px 24px; }

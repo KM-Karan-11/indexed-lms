@@ -10,7 +10,7 @@ import {
 import { db, WORKSPACE_DOMAIN } from "./lib/firebase";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { callApi } from "./lib/api";
-import { Header, MobileNav, navFor } from "./components/Shell";
+import { Header, MobileNav, ViewAsBar, navFor } from "./components/Shell";
 import { Toast, Spinner } from "./components/ui";
 import SignIn from "./pages/SignIn";
 import Dashboard from "./pages/Dashboard";
@@ -57,6 +57,7 @@ function Workspace() {
   const [toast, setToast] = useState(null);
   const [busy, setBusy] = useState(false);
   const [dataError, setDataError] = useState("");
+  const [viewAs, setViewAs] = useState(null); // admin previewing another role
 
   const notify = useCallback((message, type = "success") => {
     setToast({ message, type });
@@ -95,10 +96,19 @@ function Workspace() {
 
   // The roster doc is the source of truth for role and manager; the session
   // payload is only the starting point.
-  const me = useMemo(() => {
+  const actual = useMemo(() => {
     const live = users.find(u => u.id === profile.id);
     return live ? { ...profile, ...live } : profile;
   }, [users, profile]);
+
+  const isRealAdmin = actual.role === "admin";
+
+  // Only an admin can preview another role, and only the interface changes:
+  // the security rules still see their real identity.
+  const me = useMemo(
+    () => (isRealAdmin && viewAs ? { ...actual, role: viewAs } : actual),
+    [actual, isRealAdmin, viewAs]
+  );
 
   const pendingForMe = useMemo(
     () =>
@@ -314,7 +324,17 @@ function Workspace() {
 
   return (
     <>
-      <Header me={me} page={activePage} go={setPage} onSignOut={signOut} pendingCount={pendingForMe} />
+      <Header
+        me={me}
+        page={activePage}
+        go={setPage}
+        onSignOut={signOut}
+        pendingCount={pendingForMe}
+        isAdmin={isRealAdmin}
+        viewAs={viewAs}
+        setViewAs={v => { setViewAs(v); setPage("dashboard"); }}
+      />
+      <ViewAsBar viewAs={viewAs} onExit={() => { setViewAs(null); setPage("dashboard"); }} />
       <main className="page">
         {dataError && <div className="banner amber" role="alert"><span className="small">{dataError}</span></div>}
         <Page

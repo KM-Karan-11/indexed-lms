@@ -5,6 +5,7 @@ import {
   LEAVE_TYPES,
   LEAVE_META,
   holidaysFor,
+  docLinks,
   workingDays,
   calendarDays,
   datesBetween,
@@ -30,6 +31,7 @@ export default function RequestLeave({ me, users, requests, settings, go, action
 
   const holidays = useMemo(() => holidaysFor(me, settings), [me, settings]);
   const manager = users.find(u => u.id === me.manager);
+  const links = docLinks(settings);
   const today = todayISO();
 
   const valid = start && end && end >= start;
@@ -98,6 +100,12 @@ export default function RequestLeave({ me, users, requests, settings, go, action
           <h1>Book some time off</h1>
           <p className="lede">
             {manager ? `This goes to ${manager.name} for approval.` : "No manager is assigned to you yet — an admin will pick this up."}
+          </p>
+          <p className="small" style={{ marginTop: 10 }}>
+            You earn 1.25 days a month, 15 a year.{" "}
+            <a href={links.policy} target="_blank" rel="noreferrer">Read the leave policy</a>
+            {" · "}
+            <a href={links.handbook} target="_blank" rel="noreferrer">How to request leave</a>
           </p>
         </div>
       </div>

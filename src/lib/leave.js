@@ -46,6 +46,21 @@ export const STATUS_LABEL = {
   cancelled: "Cancelled",
 };
 
+
+/* ── Where the written policy lives ─────────────────────────────────────── */
+/* Defaults point at the Google Doc. Admins can repoint them in Admin →
+   Leave policy without needing a deploy. */
+
+export const DEFAULT_POLICY_URL =
+  "https://docs.google.com/document/d/1AFpor5kvrYAok4fdPkASC-QHX7hlTPMGHH0Augr6Yys/edit?tab=t.whxd1vu76v2x";
+export const DEFAULT_HANDBOOK_URL =
+  "https://docs.google.com/document/d/1AFpor5kvrYAok4fdPkASC-QHX7hlTPMGHH0Augr6Yys/edit?tab=t.0";
+
+export const docLinks = settings => ({
+  policy: settings?.policyUrl || DEFAULT_POLICY_URL,
+  handbook: settings?.handbookUrl || DEFAULT_HANDBOOK_URL,
+});
+
 /* ── Dates ──────────────────────────────────────────────────────────────── */
 
 export const todayISO = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local

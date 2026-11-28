@@ -1,4 +1,4 @@
-import { Avatar } from "./ui";
+import { Avatar, Button } from "./ui";
 
 export const NAV = [
   { id: "dashboard", label: "Dashboard", icon: "◼", roles: ["admin", "manager", "member"], mobile: true },
@@ -13,7 +13,24 @@ export const NAV = [
 
 export const navFor = role => NAV.filter(item => item.roles.includes(role));
 
-export function Header({ me, page, go, onSignOut, pendingCount }) {
+/*
+ * An admin can look at the LMS as a member or a manager would, to check what
+ * their team actually sees. It changes the interface only: Firestore still
+ * knows who they really are, so this is a preview, not a sandbox.
+ */
+export function ViewAsBar({ viewAs, onExit }) {
+  if (!viewAs) return null;
+  return (
+    <div className="view-as-bar">
+      <span>
+        Viewing as <b>a {viewAs}</b> — this is what they see. Your own access is unchanged.
+      </span>
+      <Button size="sm" onClick={onExit}>Back to admin</Button>
+    </div>
+  );
+}
+
+export function Header({ me, page, go, onSignOut, pendingCount, isAdmin, viewAs, setViewAs }) {
   const items = navFor(me.role);
 
   return (
@@ -40,6 +57,19 @@ export function Header({ me, page, go, onSignOut, pendingCount }) {
         </nav>
 
         <div className="header-meta">
+          {isAdmin && (
+            <select
+              className="input select compact"
+              value={viewAs || ""}
+              onChange={e => setViewAs(e.target.value || null)}
+              aria-label="View the app as"
+              title="See what someone else sees"
+            >
+              <option value="">View as admin</option>
+              <option value="manager">View as manager</option>
+              <option value="member">View as member</option>
+            </select>
+          )}
           <span className="small muted">{me.name}</span>
           <button
             onClick={() => go("profile")}
