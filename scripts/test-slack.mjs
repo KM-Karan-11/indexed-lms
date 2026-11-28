@@ -131,7 +131,12 @@ pass("found them", `Slack id ${userId}`);
 /* 4 ─ Read the current status. */
 console.log("\n4. Current Slack status");
 const before = await call(`users.profile.get?user=${userId}`, null, USER_TOKEN || TOKEN);
-if (!before.ok) fail(`couldn't read the profile: ${before.error}`, "Needs users.profile:read or users:read.");
+if (!before.ok) {
+  // Only this script reads a profile — the LMS never does. Optional, so it is
+  // reported but not counted as a failure.
+  info(`can't read the current status (${before.error})`,
+       "optional: add users.profile:read to the bot scopes if you want it shown here");
+}
 else {
   const { status_text, status_emoji, status_expiration } = before.profile;
   pass("read it", status_text ? `"${status_emoji} ${status_text}"` : "(no status set)");
