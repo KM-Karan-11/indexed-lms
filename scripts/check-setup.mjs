@@ -71,11 +71,17 @@ console.log("\n5. Settings");
 try {
   const settings = await listDocs("settings", token);
   const main = settings.find(s => s.id === "main") || {};
-  if (main.entitlements) {
-    const ent = JSON.parse(main.entitlements);
-    pass("allowances set", Object.entries(ent).map(([k, v]) => `${k.split(" ")[0]} ${v ?? "none"}`).join(", "));
+  // The policy moved from per-type allowances to a single accrual rate.
+  if (main.accrualPerMonth !== undefined) {
+    pass(
+      "leave policy set",
+      `${main.accrualPerMonth}/month, ${main.annualEntitlement} a year, from ${main.policyStartDate}`
+    );
   } else {
-    fail("no leave allowances set", "Admin page → Finish setup, or Admin → Allowances");
+    fail("no leave policy set", "Admin page → Leave policy");
+  }
+  if (main.entitlements !== undefined) {
+    info("the old per-type allowances are still stored", "harmless, but Finish setup will clear them");
   }
   if (Array.isArray(main.admins) && main.admins.length) {
     pass("admin list recorded for the rules", `${main.admins.length} admin(s)`);
