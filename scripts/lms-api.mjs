@@ -7,6 +7,26 @@
  * to them exactly as they do to the app.
  */
 
+import { readFileSync } from "node:fs";
+
+/*
+ * Load .env.local, which `vercel env pull` writes, so these scripts work the
+ * same way the deployed functions do. Real environment variables win.
+ */
+function loadEnvLocal() {
+  try {
+    for (const line of readFileSync(".env.local", "utf8").split("\n")) {
+      const match = line.match(/^([A-Z0-9_]+)=(.*)$/);
+      if (!match) continue;
+      const [, key, raw] = match;
+      if (process.env[key] === undefined) {
+        process.env[key] = raw.trim().replace(/^["']|["']$/g, "");
+      }
+    }
+  } catch { /* no .env.local — rely on the real environment */ }
+}
+loadEnvLocal();
+
 export const PROJECT_ID = process.env.FIREBASE_PROJECT_ID || "indexed-lms";
 export const API_KEY = process.env.FIREBASE_API_KEY || "AIzaSyCWQ_BA24ALVPbRaqSZ1X-Ig7zqzQtf7Zk";
 

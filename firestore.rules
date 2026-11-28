@@ -51,7 +51,13 @@ service cloud.firestore {
       return person() && (email() == rootAdmin() || email() in admins());
     }
 
-    function isBot() { return signedIn() && email() == botEmail(); }
+    // The bot is a password account with no mailbox, so its email can never be
+    // verified — Firebase sets email_verified false on any user created by
+    // hand. It is identified by an exact address match instead, which is the
+    // thing that actually matters, and its powers are narrow either way.
+    function isBot() {
+      return request.auth != null && request.auth.token.email == botEmail();
+    }
 
     function changed(allowed) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowed);
