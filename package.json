@@ -13,7 +13,8 @@
     "build": "react-scripts build",
     "test": "react-scripts test",
     "backup": "node scripts/backup.mjs",
-    "check": "node scripts/check-setup.mjs"
+    "check": "node scripts/check-setup.mjs",
+    "test:slack": "node scripts/test-slack.mjs"
   },
   "browserslist": {
     "production": [
