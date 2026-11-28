@@ -4,6 +4,20 @@ const BOT_TOKEN = process.env.SLACK_BOT_TOKEN;
 const WEBHOOK = process.env.SLACK_WEBHOOK;
 const SIGNING_SECRET = process.env.SLACK_SIGNING_SECRET;
 
+/*
+ * Setting someone's Slack status is the one thing a bot token cannot do.
+ * users.profile.set rejects bot tokens outright (not_allowed_token_type) —
+ * it is a user-token method. Changing SOMEONE ELSE's status additionally
+ * needs a paid workspace and an admin's token, and Slack protects admins and
+ * owners further still: an admin's status can only be changed by an owner,
+ * and an owner's only by the primary owner.
+ *
+ * So SLACK_USER_TOKEN is optional. Without it, everything else in the LMS
+ * works and people set their own status, which the out-of-office checklist
+ * already asks them to do.
+ */
+const USER_TOKEN = process.env.SLACK_USER_TOKEN;
+
 export const OOO_EMOJI = {
   "Personal Leave": "palm_tree",
   "Sick Leave": "face_with_thermometer",
@@ -54,14 +68,14 @@ export function readRawBody(req) {
 
 /* ── Slack Web API ────────────────────────────────────────────────────────*/
 
-async function slackPost(method, body) {
-  if (!BOT_TOKEN) return { ok: false, error: "no_bot_token" };
+async function slackPost(method, body, token = BOT_TOKEN) {
+  if (!token) return { ok: false, error: "no_token" };
   try {
     const res = await fetch(`https://slack.com/api/${method}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json; charset=utf-8",
-        Authorization: `Bearer ${BOT_TOKEN}`,
+        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify(body),
     });
@@ -158,6 +172,10 @@ export async function channel(text) {
  * checklist already asks people to do on their first day off.
  */
 export async function setOOO(userIdOrEmail, leaveType, startDate, endDate) {
+  if (!USER_TOKEN) {
+    console.log("SLACK_USER_TOKEN not set — leaving the status to the person themselves");
+    return;
+  }
   const userId = userIdOrEmail?.startsWith?.("U")
     ? userIdOrEmail
     : await lookupUserId(userIdOrEmail);
@@ -178,19 +196,29 @@ export async function setOOO(userIdOrEmail, leaveType, startDate, endDate) {
       status_emoji: `:${OOO_EMOJI[leaveType] || "palm_tree"}:`,
       status_expiration: Number.isFinite(expiry) ? expiry : 0,
     },
-  });
-  if (!res.ok) console.warn("OOO not set:", res.error, "(needs users.profile:write)");
+  }, USER_TOKEN);
+  if (!res.ok) {
+    const why = {
+      not_allowed_token_type: "SLACK_USER_TOKEN must be a user token (xoxp-), not a bot token",
+      not_admin: "that user token belongs to a non-admin; only admins can set someone else's status",
+      cannot_update_admin_user: "Slack won't let this token change an admin's or owner's status",
+      missing_scope: "the user token needs users.profile:write",
+    }[res.error];
+    console.warn("OOO not set:", res.error, why ? `— ${why}` : "");
+  }
 }
 
 export async function clearOOO(userIdOrEmail) {
+  if (!USER_TOKEN) return;
   const userId = userIdOrEmail?.startsWith?.("U")
     ? userIdOrEmail
     : await lookupUserId(userIdOrEmail);
   if (!userId) return;
-  await slackPost("users.profile.set", {
+  const res = await slackPost("users.profile.set", {
     user: userId,
     profile: { status_text: "", status_emoji: "", status_expiration: 0 },
-  });
+  }, USER_TOKEN);
+  if (!res.ok) console.warn("OOO not cleared:", res.error);
 }
 
 export async function replaceMessage(responseUrl, blocks, text) {

@@ -106,6 +106,26 @@ app if you add any:
 
 Without `users:read.email`, every Approve click is refused.
 
+### Automatic out-of-office status (optional)
+
+A bot token **cannot** set anyone's Slack status. `users.profile.set` rejects
+bot tokens outright (`not_allowed_token_type`) — it is a user-token method, and
+changing *someone else's* status additionally needs a paid workspace and an
+admin's token. Slack protects senior accounts further: an admin's status can
+only be changed by an owner, and an owner's only by the primary owner.
+
+To switch it on, add `users.profile:write` under **User Token Scopes** (not Bot
+Token Scopes), reinstall, copy the **User OAuth Token** (`xoxp-`) and set it:
+
+```bash
+vercel env add SLACK_USER_TOKEN preview
+```
+
+Leave it unset and nothing breaks: every other notification still works, and
+people set their own status, which the out-of-office checklist already asks for.
+
+Test either way with `npm run test:slack -- you@joinindexed.com --set`.
+
 ### 6. Publish the security rules
 
 Firebase console → **Firestore → Rules** → paste `firestore.rules` → **Publish**.

@@ -37,11 +37,19 @@ if (!TOKEN) {
   process.exit(1);
 }
 
-const call = async (method, body) => {
+const USER_TOKEN = process.env.SLACK_USER_TOKEN || await (async () => {
+  try {
+    const env = await readFile(".env.local", "utf8");
+    const line = env.split("\n").find(l => l.startsWith("SLACK_USER_TOKEN="));
+    return line ? line.slice("SLACK_USER_TOKEN=".length).trim().replace(/^["']|["']$/g, "") : null;
+  } catch { return null; }
+})();
+
+const call = async (method, body, token = TOKEN) => {
   const res = await fetch(`https://slack.com/api/${method}`, {
     method: body ? "POST" : "GET",
     headers: {
-      Authorization: `Bearer ${TOKEN}`,
+      Authorization: `Bearer ${token}`,
       ...(body ? { "Content-Type": "application/json; charset=utf-8" } : {}),
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -69,11 +77,13 @@ try {
   (res.headers.get("x-oauth-scopes") || "").split(",").map(s => s.trim()).filter(Boolean).forEach(s => granted.add(s));
 } catch { /* header not always present */ }
 
+/* The bot token covers messaging and identity. Setting someone's status is
+   NOT on this list: users.profile.set refuses bot tokens outright
+   (not_allowed_token_type), so it needs a user token — see section 5. */
 const NEEDED = [
   ["chat:write", "sending DMs"],
   ["users:read", "finding people"],
   ["users:read.email", "identifying who clicked Approve"],
-  ["users.profile:write", "setting the out-of-office status"],
 ];
 if (granted.size) {
   for (const [scope, why] of NEEDED) {
@@ -105,7 +115,7 @@ pass("found them", `Slack id ${userId}`);
 
 /* 4 ─ Read the current status. */
 console.log("\n4. Current Slack status");
-const before = await call(`users.profile.get?user=${userId}`);
+const before = await call(`users.profile.get?user=${userId}`, null, USER_TOKEN || TOKEN);
 if (!before.ok) fail(`couldn't read the profile: ${before.error}`, "Needs users.profile:read or users:read.");
 else {
   const { status_text, status_emoji, status_expiration } = before.profile;
@@ -121,41 +131,51 @@ if (!doSet) {
 }
 
 console.log("\n5. Setting an out-of-office status");
-const original = before.ok ? before.profile : {};
-const endDate = new Date(Date.now() + 3 * 86400000).toLocaleDateString("en-CA");
-const expiry = Math.floor(new Date(`${endDate}T23:59:59Z`).getTime() / 1000);
 
-const set = await call("users.profile.set", {
-  user: userId,
-  profile: {
-    status_text: `Out of office – back ${new Date(`${endDate}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`,
-    status_emoji: ":palm_tree:",
-    status_expiration: expiry,
-  },
-});
-
-if (!set.ok) {
-  fail(`couldn't set the status: ${set.error}`,
-    set.error === "missing_scope"
-      ? "Add users.profile:write to the bot scopes and reinstall the app."
-      : set.error === "cannot_update_admin_user"
-        ? "Slack won't let a bot change an owner's or admin's status. Test with a non-admin account."
-        : "Check the bot is installed in this workspace.");
+if (!USER_TOKEN) {
+  fail(
+    "no SLACK_USER_TOKEN — a bot token cannot set anyone's status",
+    "users.profile.set refuses bot tokens (not_allowed_token_type). It needs a user\n" +
+    "        token (xoxp-) with users.profile:write. See the notes at the top of this file."
+  );
 } else {
-  pass("status set", "look at Slack now — it should show a palm tree");
-  console.log("\n  Waiting 15 seconds so you can see it…");
-  await new Promise(r => setTimeout(r, 15000));
+  const original = before.ok ? before.profile : {};
+  const endDate = new Date(Date.now() + 3 * 86400000).toLocaleDateString("en-CA");
+  const expiry = Math.floor(new Date(`${endDate}T23:59:59Z`).getTime() / 1000);
 
-  const restore = await call("users.profile.set", {
+  const set = await call("users.profile.set", {
     user: userId,
     profile: {
-      status_text: original.status_text || "",
-      status_emoji: original.status_emoji || "",
-      status_expiration: original.status_expiration || 0,
+      status_text: `Out of office – back ${new Date(`${endDate}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`,
+      status_emoji: ":palm_tree:",
+      status_expiration: expiry,
     },
-  });
-  if (restore.ok) pass("put your status back", original.status_text ? `"${original.status_text}"` : "cleared");
-  else fail(`couldn't restore your status: ${restore.error}`, "Set it back by hand in Slack.");
+  }, USER_TOKEN);
+
+  if (!set.ok) {
+    const fixes = {
+      not_allowed_token_type: "That token is not a user token. It must start with xoxp-.",
+      not_admin: "Setting someone else's status needs an admin's user token.",
+      cannot_update_admin_user: "Changing an admin's status needs an owner's token; an owner's needs the primary owner's.",
+      missing_scope: "Add users.profile:write under USER Token Scopes, then reinstall.",
+      paid_only: "Slack only allows setting other people's profiles on a paid plan.",
+    };
+    fail(`couldn't set the status: ${set.error}`, fixes[set.error] || "Check the token and workspace plan.");
+  } else {
+    pass("status set", "look at Slack now — it should show a palm tree");
+    console.log("\n  Waiting 15 seconds so you can see it…");
+    await new Promise(r => setTimeout(r, 15000));
+    const restore = await call("users.profile.set", {
+      user: userId,
+      profile: {
+        status_text: original.status_text || "",
+        status_emoji: original.status_emoji || "",
+        status_expiration: original.status_expiration || 0,
+      },
+    }, USER_TOKEN);
+    if (restore.ok) pass("put your status back", original.status_text ? `"${original.status_text}"` : "cleared");
+    else fail(`couldn't restore your status: ${restore.error}`, "Set it back by hand in Slack.");
+  }
 }
 
 console.log("\n" + "=".repeat(46));
