@@ -27,7 +27,7 @@ export default function Analytics({ users, requests, settings }) {
   const [type, setType] = useState("all");
   const [status, setStatus] = useState("approved");
 
-  const holidays = useMemo(() => parseHolidays(settings), [settings]);
+  const holidays = useMemo(() => parseHolidays(settings), [settings]); // all regions
   const rules = useMemo(() => policy(settings), [settings]);
 
   const years = useMemo(() => {

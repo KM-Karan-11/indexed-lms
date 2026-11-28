@@ -102,6 +102,43 @@ export function parseHolidays(settings) {
 
 export const holidayDateSet = holidays => new Set(holidays.map(h => h.date));
 
+
+/* ── Where people are ───────────────────────────────────────────────────── */
+/* Everyone is in India except Sarah, who is in Nigeria. A holiday applies to
+   one country or to everyone, so Diwali never comes out of a Nigerian
+   colleague's leave and vice versa. */
+
+export const COUNTRIES = [
+  { value: "IN", label: "India", flag: "🇮🇳" },
+  { value: "NG", label: "Nigeria", flag: "🇳🇬" },
+];
+
+export const REGIONS = [
+  { value: "all", label: "Everyone", short: "All" },
+  { value: "IN", label: "India only", short: "India" },
+  { value: "NG", label: "Nigeria only", short: "Nigeria" },
+];
+
+export const countryOf = user => user?.country || "IN";
+
+export const countryLabel = code =>
+  COUNTRIES.find(c => c.value === code)?.label || code;
+
+export const regionLabel = region =>
+  REGIONS.find(r => r.value === (region || "all"))?.short || "All";
+
+/** Does this holiday apply to someone in that country? */
+export const holidayApplies = (holiday, country) => {
+  const region = holiday?.region || "all";
+  return region === "all" || region === country;
+};
+
+/** Only the holidays that actually give this person a day off. */
+export function holidaysFor(user, settings) {
+  const country = countryOf(user);
+  return parseHolidays(settings).filter(h => holidayApplies(h, country));
+}
+
 /* ── Day counting ───────────────────────────────────────────────────────── */
 
 /** Calendar days inclusive — what the leave physically spans. */
@@ -177,7 +214,7 @@ export function yearEntitlement(user, settings, year = new Date().getFullYear())
  * months fill the gap — so `balance` is deliberately allowed below zero.
  */
 export function leavePosition(user, requests, settings, asOf = new Date()) {
-  const holidays = parseHolidays(settings);
+  const holidays = holidaysFor(user, settings);
   const year = asOf.getFullYear();
   const { annual } = policy(settings);
   const mine = requests.filter(r => r.userId === user?.id);

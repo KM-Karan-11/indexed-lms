@@ -213,7 +213,7 @@ function Workspace() {
         return true;
       }),
 
-      addUser: withBusy(async ({ name, email, role, manager: managerId }) => {
+      addUser: withBusy(async ({ name, email, role, manager: managerId, country }) => {
         const id = `${Date.now()}`;
         try {
           await setDoc(doc(db, "users", id), {
@@ -222,6 +222,7 @@ function Workspace() {
             email: email.toLowerCase(),
             role,
             manager: managerId,
+            country: country || 'IN',
             active: true,
             createdAt: new Date().toISOString(),
           });

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Card, Button, Avatar, StatusTag, EmptyState } from "../components/ui";
 import { LeaveDetail } from "../components/requests";
 import {
-  parseHolidays,
+  holidaysFor,
   workingDays,
   formatRange,
   formatDate,
@@ -22,7 +22,9 @@ export default function Approvals({ me, users, requests, settings, actions, busy
   const [filter, setFilter] = useState("pending");
   const [open, setOpen] = useState(null);
 
-  const holidays = useMemo(() => parseHolidays(settings), [settings]);
+  // Holidays are resolved per requester: a Nigerian colleague's leave is not
+  // reduced by Diwali, and an Indian colleague's is not reduced by a Lagos holiday.
+  const holidaysOf = useMemo(() => user => holidaysFor(user, settings), [settings]);
   const isAdmin = me.role === "admin";
 
   // Admins see the whole queue; managers see only their own reports.
@@ -93,6 +95,7 @@ export default function Approvals({ me, users, requests, settings, actions, busy
         <div className="stack">
           {visible.map(request => {
             const employee = users.find(u => u.id === request.userId);
+            const holidays = holidaysOf(employee);
             const days = workingDays(request.startDate, request.endDate, holidays);
             const pos = employee ? leavePosition(employee, requests, settings) : null;
             const deducts = drawsOnAllowance(request.type);

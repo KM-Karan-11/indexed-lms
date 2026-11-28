@@ -5,7 +5,7 @@ import {
   formatRange,
   workingDays,
   calendarDays,
-  parseHolidays,
+  holidaysFor,
   todayISO,
 } from "../lib/leave";
 
@@ -58,8 +58,8 @@ export function RequestList({ requests, users, holidays, onOpen, showWho = false
 export function LeaveDetail({ request, users, settings, me, onClose, onDecide, onCancel, busy }) {
   if (!request) return null;
 
-  const holidays = parseHolidays(settings);
   const employee = users.find(u => u.id === request.userId);
+  const holidays = holidaysFor(employee, settings);
   const manager = users.find(u => u.id === request.managerId);
   const working = workingDays(request.startDate, request.endDate, holidays);
   const calendar = calendarDays(request.startDate, request.endDate);

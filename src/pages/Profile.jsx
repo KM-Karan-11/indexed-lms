@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import { Card, Button, Field, Input, Textarea, Avatar, Balance, TypeBreakdown, Spinner } from "../components/ui";
-import { leavePosition, LEAVE_META, workingDays, parseHolidays, formatDate } from "../lib/leave";
+import { leavePosition, LEAVE_META, workingDays, holidaysFor, formatDate } from "../lib/leave";
 
 const PRIVATE_FIELDS = ["birthdate", "mobile", "city", "country", "emergencyName", "emergencyRelation", "emergencyPhone", "bio"];
 
@@ -42,7 +42,7 @@ export default function Profile({ me, users, requests, settings, actions, busy, 
   const [photoError, setPhotoError] = useState("");
   const fileRef = useRef();
 
-  const holidays = useMemo(() => parseHolidays(settings), [settings]);
+  const holidays = useMemo(() => holidaysFor(me, settings), [me, settings]);
   const manager = users.find(u => u.id === me.manager);
   const position = useMemo(() => leavePosition(me, requests, settings), [me, requests, settings]);
   const mine = useMemo(() => requests.filter(r => r.userId === me.id), [requests, me.id]);

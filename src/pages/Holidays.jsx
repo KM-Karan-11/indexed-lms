@@ -1,11 +1,14 @@
 import { useMemo, useState } from "react";
-import { Card, Button, Field, Input, EmptyState } from "../components/ui";
-import { parseHolidays, todayISO, formatDate, parseISO, datesBetween } from "../lib/leave";
+import { Card, Button, Field, Input, Select, EmptyState } from "../components/ui";
+import {
+  parseHolidays, todayISO, formatDate, parseISO, datesBetween,
+  REGIONS, regionLabel, holidayApplies, countryOf, countryLabel,
+} from "../lib/leave";
 
 const MONTH_NAMES = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 
 export default function Holidays({ me, settings, actions, busy }) {
-  const [form, setForm] = useState({ date: "", name: "" });
+  const [form, setForm] = useState({ date: "", name: "", region: "all" });
   const [editing, setEditing] = useState(null);
   const [error, setError] = useState("");
 
@@ -29,15 +32,23 @@ export default function Holidays({ me, settings, actions, busy }) {
   const save = async () => {
     setError("");
     if (!form.date || !form.name.trim()) return setError("Both a date and a name are needed.");
-    const clash = holidays.find(h => h.date === form.date && h.id !== editing);
-    if (clash) return setError(`${formatDate(form.date)} is already set as “${clash.name}”.`);
+    const clash = holidays.find(
+      h => h.date === form.date && h.id !== editing &&
+           (h.region || "all") === (form.region || "all")
+    );
+    if (clash) return setError(`${formatDate(form.date)} is already set as “${clash.name}” for the same people.`);
 
-    const entry = { id: editing || `h-${Date.now()}`, date: form.date, name: form.name.trim() };
+    const entry = {
+      id: editing || `h-${Date.now()}`,
+      date: form.date,
+      name: form.name.trim(),
+      region: form.region || "all",
+    };
     const next = editing ? holidays.map(h => (h.id === editing ? entry : h)) : [...holidays, entry];
 
     const ok = await actions.saveHolidays(next);
     if (ok) {
-      setForm({ date: "", name: "" });
+      setForm({ date: "", name: "", region: "all" });
       setEditing(null);
     } else {
       setError("Couldn't save that. Try again.");
@@ -51,7 +62,7 @@ export default function Holidays({ me, settings, actions, busy }) {
 
   const startEdit = holiday => {
     setEditing(holiday.id);
-    setForm({ date: holiday.date, name: holiday.name });
+    setForm({ date: holiday.date, name: holiday.name, region: holiday.region || "all" });
     setError("");
   };
 
@@ -64,7 +75,8 @@ export default function Holidays({ me, settings, actions, busy }) {
           <div className="eyebrow">Holidays</div>
           <h1>Company holidays</h1>
           <p className="lede">
-            These days never come out of anyone's leave balance — they're skipped automatically when leave is counted.
+            These days never come out of leave balances — they're skipped automatically when leave is counted.
+            A holiday marked for one country only applies to people there; you're in {countryLabel(countryOf(me))}.
           </p>
         </div>
       </div>
@@ -91,6 +103,7 @@ export default function Holidays({ me, settings, actions, busy }) {
                           <th>Date</th>
                           <th>Day</th>
                           <th>Holiday</th>
+                          <th>Applies to</th>
                           {isAdmin && <th className="num">Actions</th>}
                         </tr>
                       </thead>
@@ -107,6 +120,14 @@ export default function Holidays({ me, settings, actions, busy }) {
                                 {parseISO(h.date).toLocaleDateString("en-GB", { weekday: "long" })}
                               </td>
                               <td className="strong">{h.name}</td>
+                              <td>
+                                <span className={`tag ${(h.region || "all") === "all" ? "" : "plain"}`}>
+                                  {regionLabel(h.region)}
+                                </span>
+                                {!holidayApplies(h, countryOf(me)) && (
+                                  <span className="tiny faint" style={{ marginLeft: 8 }}>not yours</span>
+                                )}
+                              </td>
                               {isAdmin && (
                                 <td className="num nowrap">
                                   <Button size="sm" onClick={() => startEdit(h)} disabled={busy}>Edit</Button>{" "}
@@ -155,6 +176,14 @@ export default function Holidays({ me, settings, actions, busy }) {
                     placeholder="Diwali, Christmas Day…"
                     maxLength={60}
                   />
+                </Field>
+                <Field
+                  label="Applies to"
+                  hint="Pick a country for a national holiday. Everyone is the default."
+                >
+                  <Select value={form.region} onChange={e => setForm({ ...form, region: e.target.value })}>
+                    {REGIONS.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
+                  </Select>
                 </Field>
                 {error && <p className="error-text">{error}</p>}
                 <div className="row">

@@ -3,6 +3,7 @@ import { Card, Button, Balance, TypeBreakdown, EmptyState } from "../components/
 import { RequestList, LeaveDetail, AwayList } from "../components/requests";
 import {
   leavePosition,
+  holidaysFor,
   daysLeftInYear,
   parseHolidays,
   todayISO,
@@ -20,7 +21,7 @@ const greeting = () => {
 
 export default function Dashboard({ me, users, requests, settings, go, actions, busy }) {
   const [open, setOpen] = useState(null);
-  const holidays = useMemo(() => parseHolidays(settings), [settings]);
+  const holidays = useMemo(() => holidaysFor(me, settings), [me, settings]);
   const today = todayISO();
 
   const mine = useMemo(

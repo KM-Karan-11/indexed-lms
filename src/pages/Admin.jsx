@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Card, Button, Field, Input, Select, Avatar, Modal, EmptyState, StatusTag } from "../components/ui";
-import { policy, leavePosition, formatDate, EMPLOYMENT_TYPES } from "../lib/leave";
+import { policy, leavePosition, formatDate, EMPLOYMENT_TYPES, COUNTRIES, countryOf } from "../lib/leave";
 import { inspect, run as runMigration } from "../lib/migrate";
 
 /* Shown only while v1 data still needs tidying. Runs as the signed-in admin,
@@ -75,10 +75,11 @@ const ROLES = [
 
 export default function Admin({ me, users, requests, settings, actions, busy, domain }) {
   const [tab, setTab] = useState("people");
-  const [form, setForm] = useState({ name: "", email: "", role: "member", manager: "" });
+  const [form, setForm] = useState({ name: "", email: "", role: "member", manager: "", country: "IN" });
   const [editing, setEditing] = useState(null);
   const [editForm, setEditForm] = useState({
-    role: "member", manager: "", active: true, joinedAt: "", employmentType: "full_time_employee",
+    role: "member", manager: "", active: true, joinedAt: "",
+    employmentType: "full_time_employee", country: "IN",
   });
   const [error, setError] = useState("");
   const [rules, setRules] = useState(() => policy(settings));
@@ -109,8 +110,9 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
       email,
       role: form.role,
       manager: form.manager || null,
+      country: form.country,
     });
-    if (ok) setForm({ name: "", email: "", role: "member", manager: "" });
+    if (ok) setForm({ name: "", email: "", role: "member", manager: "", country: "IN" });
     else setError("Couldn't add them. Try again.");
   };
 
@@ -122,6 +124,7 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
       active: user.active !== false,
       joinedAt: user.joinedAt || "",
       employmentType: user.employmentType || "full_time_employee",
+      country: countryOf(user),
     });
   };
 
@@ -132,6 +135,7 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
       active: editForm.active,
       joinedAt: editForm.joinedAt || null,
       employmentType: editForm.employmentType,
+      country: editForm.country,
     });
     if (ok) setEditing(null);
   };
@@ -188,6 +192,11 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
                 {EMPLOYMENT_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
               </Select>
             </Field>
+            <Field label="Based in" hint="Decides which national holidays apply to them.">
+              <Select value={editForm.country} onChange={e => setEditForm({ ...editForm, country: e.target.value })}>
+                {COUNTRIES.map(c => <option key={c.value} value={c.value}>{c.flag} {c.label}</option>)}
+              </Select>
+            </Field>
             <Field label="Joined Indexed" hint="Someone who joined mid-year earns leave from their joining month.">
               <Input type="date" value={editForm.joinedAt} onChange={e => setEditForm({ ...editForm, joinedAt: e.target.value })} />
             </Field>
@@ -229,7 +238,7 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
                 <table className="data wide">
                   <thead>
                     <tr>
-                      <th>Person</th><th>Role</th><th>Reports to</th><th className="num">Balance</th><th className="num">Actions</th>
+                      <th>Person</th><th>Role</th><th>Based in</th><th>Reports to</th><th className="num">Balance</th><th className="num">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -257,6 +266,10 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
                             {reportsOf(user.id) > 0 && (
                               <span className="tiny muted"> · {reportsOf(user.id)} report{reportsOf(user.id) === 1 ? "" : "s"}</span>
                             )}
+                          </td>
+                          <td className="nowrap">
+                            {COUNTRIES.find(c => c.value === countryOf(user))?.flag}{" "}
+                            {COUNTRIES.find(c => c.value === countryOf(user))?.label}
                           </td>
                           <td className={manager ? "" : "empty"}>{manager?.name || "—"}</td>
                           <td className={`num ${bal?.negative ? "amber strong" : ""}`}>
@@ -302,6 +315,11 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
                   <Select value={form.manager} onChange={e => setForm({ ...form, manager: e.target.value })}>
                     <option value="">No manager</option>
                     {managers.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  </Select>
+                </Field>
+                <Field label="Based in">
+                  <Select value={form.country} onChange={e => setForm({ ...form, country: e.target.value })}>
+                    {COUNTRIES.map(c => <option key={c.value} value={c.value}>{c.flag} {c.label}</option>)}
                   </Select>
                 </Field>
                 {error && <p className="error-text">{error}</p>}

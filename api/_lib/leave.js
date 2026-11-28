@@ -47,6 +47,18 @@ export function parseHolidays(settings) {
   }
 }
 
+
+export const countryOf = user => user?.country || "IN";
+
+export const holidayApplies = (holiday, country) => {
+  const region = holiday?.region || "all";
+  return region === "all" || region === country;
+};
+
+export function holidaysFor(user, settings) {
+  return parseHolidays(settings).filter(h => holidayApplies(h, countryOf(user)));
+}
+
 export function workingDays(startISO, endISO, holidays = []) {
   const skip = new Set(holidays.map(h => h.date));
   return datesBetween(startISO, endISO).filter(iso => !isWeekend(parseISO(iso)) && !skip.has(iso)).length;
@@ -86,7 +98,7 @@ export function accruedDays(user, settings, asOf = new Date()) {
 
 /** Earned minus taken. Negative is allowed and expected. */
 export function leavePosition(user, requests, settings, asOf = new Date()) {
-  const holidays = parseHolidays(settings);
+  const holidays = holidaysFor(user, settings);
   const year = asOf.getFullYear();
   const mine = requests.filter(r => r.userId === user?.id && drawsOnAllowance(r.type));
   const sum = list => list.reduce((t, r) => t + workingDaysInYear(r, year, holidays), 0);

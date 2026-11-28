@@ -4,7 +4,7 @@ import Calendar from "../components/Calendar";
 import {
   LEAVE_TYPES,
   LEAVE_META,
-  parseHolidays,
+  holidaysFor,
   workingDays,
   calendarDays,
   datesBetween,
@@ -28,7 +28,7 @@ export default function RequestLeave({ me, users, requests, settings, go, action
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
 
-  const holidays = useMemo(() => parseHolidays(settings), [settings]);
+  const holidays = useMemo(() => holidaysFor(me, settings), [me, settings]);
   const manager = users.find(u => u.id === me.manager);
   const today = todayISO();
 
