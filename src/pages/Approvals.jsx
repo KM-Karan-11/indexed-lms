@@ -8,6 +8,8 @@ import {
   formatDate,
   leavePosition,
   noticeShortfall,
+  isStale,
+  workingDaysSince,
   drawsOnAllowance,
   LEAVE_META,
   STATUSES,
@@ -113,13 +115,22 @@ export default function Approvals({ me, users, requests, settings, actions, busy
                       </div>
                       <div className="small" style={{ marginTop: 4 }}>
                         <b>{days}</b> working day{days === 1 ? "" : "s"}
-                        {pos && deducts && (
+                        {pos?.accrues === false ? (
+                          <span className="muted">{" · "}not on the accrual policy</span>
+                        ) : pos && deducts ? (
                           <span className={pos.balance - days < 0 ? "amber" : "muted"}>
                             {" · "}balance {pos.balance}, would be {Number((pos.balance - days).toFixed(2))} after
                           </span>
+                        ) : (
+                          <span className="muted">{" · "}not deducted from allowance</span>
                         )}
-                        {!deducts && <span className="muted">{" · "}not deducted from allowance</span>}
                       </div>
+                      {isStale(request, holidays) && (
+                        <div className="small amber" style={{ marginTop: 3 }}>
+                          Waiting {workingDaysSince(request.createdAt, holidays)} working days — the
+                          handbook asks for an answer within 2.
+                        </div>
+                      )}
                       {short && (
                         <div className="small amber" style={{ marginTop: 3 }}>
                           Short notice — {short.required.label} expected, {short.given} given.

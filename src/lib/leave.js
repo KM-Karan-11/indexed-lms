@@ -143,6 +143,7 @@ export function policy(settings) {
  * earned 5 days (4 x 1.25) — the worked example in the policy.
  */
 export function accruedDays(user, settings, asOf = new Date()) {
+  if (!accruesLeave(user)) return 0;
   const { perMonth, startDate } = policy(settings);
   const year = asOf.getFullYear();
 
@@ -201,6 +202,7 @@ export function leavePosition(user, requests, settings, asOf = new Date()) {
 
   return {
     year,
+    accrues: accruesLeave(user),
     accrued,       // earned so far this year
     fullYear,      // what they will have earned by 31 December
     taken,         // approved personal + sick, in working days
@@ -246,6 +248,48 @@ export function noticeShortfall(startISO, leaveDays, holidays = [], from = today
   if (actual >= required.amount) return null;
   return { required, given: actual, short: required.amount - actual };
 }
+
+
+/* ── Who the policy covers ──────────────────────────────────────────────── */
+/* "Full-time employees and full-time contractors. Part-time contractors,
+   freelancers and interns aren't covered: their time off is set by their own
+   agreements." Everyone already on the roster is treated as full-time unless
+   an admin says otherwise. */
+
+export const EMPLOYMENT_TYPES = [
+  { value: "full_time_employee", label: "Full-time employee", accrues: true },
+  { value: "full_time_contractor", label: "Full-time contractor", accrues: true },
+  { value: "not_covered", label: "Part-time, freelance or intern", accrues: false },
+];
+
+export const accruesLeave = user =>
+  EMPLOYMENT_TYPES.find(t => t.value === (user?.employmentType || "full_time_employee"))?.accrues ?? true;
+
+/* ── The leave year ─────────────────────────────────────────────────────── */
+/* Balances don't carry over. Whatever is unused on 31 December is gone, and
+   whatever is negative is deducted from that month's pay. */
+
+export function yearEnd(year = new Date().getFullYear()) {
+  return `${year}-12-31`;
+}
+
+export function daysLeftInYear(from = todayISO()) {
+  return Math.max(0, datesBetween(from, yearEnd(Number(from.slice(0, 4)))).length - 1);
+}
+
+/* ── Stale approvals ────────────────────────────────────────────────────── */
+/* The handbook tells people to nudge after 2 working days without an answer. */
+
+export function workingDaysSince(iso, holidays = [], to = todayISO()) {
+  if (!iso) return 0;
+  const from = iso.slice(0, 10);
+  if (from >= to) return 0;
+  const skip = holidayDateSet(holidays);
+  return datesBetween(from, to).slice(1).filter(d => !isWeekend(parseISO(d)) && !skip.has(d)).length;
+}
+
+export const isStale = (request, holidays = []) =>
+  request.status === "pending" && workingDaysSince(request.createdAt, holidays) >= 2;
 
 /* ── Conflicts & overlaps ───────────────────────────────────────────────── */
 

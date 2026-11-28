@@ -206,8 +206,10 @@ function Workspace() {
           notify("Couldn't cancel that request.", "error");
           return false;
         }
-        if (request.userId !== me.id) await callApi("notify", { type: "decision", requestId: request.id });
-        notify("Leave cancelled.");
+        // Always notify, including when you cancel your own leave: this is what
+        // clears the Slack out-of-office status that approval put there.
+        await callApi("notify", { type: "decision", requestId: request.id });
+        notify("Leave cancelled. Your Slack status has been cleared.");
         return true;
       }),
 

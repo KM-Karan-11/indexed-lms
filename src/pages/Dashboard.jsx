@@ -3,7 +3,7 @@ import { Card, Button, Balance, TypeBreakdown, EmptyState } from "../components/
 import { RequestList, LeaveDetail, AwayList } from "../components/requests";
 import {
   leavePosition,
-  noticeShortfall,
+  daysLeftInYear,
   parseHolidays,
   todayISO,
   outOn,
@@ -76,9 +76,11 @@ export default function Dashboard({ me, users, requests, settings, go, actions, 
         <div>
           <div className="eyebrow">{greeting()}, {me.name?.split(" ")[0]}</div>
           <h1>
-            {position.negative
-              ? `${Math.abs(position.balance)} day${Math.abs(position.balance) === 1 ? "" : "s"} overdrawn`
-              : `${position.balance} day${position.balance === 1 ? "" : "s"} of leave left`}
+            {position.accrues === false
+              ? "Your leave"
+              : position.negative
+                ? `${Math.abs(position.balance)} day${Math.abs(position.balance) === 1 ? "" : "s"} overdrawn`
+                : `${position.balance} day${position.balance === 1 ? "" : "s"} of leave left`}
           </h1>
           <p className="lede">
             {upcoming
@@ -118,6 +120,13 @@ export default function Dashboard({ me, users, requests, settings, go, actions, 
                 entitlement, which is deducted at the next quarter-end.
               </p>
             )}
+            {position.accrues !== false && (
+              <p className="small muted" style={{ marginTop: 14 }}>
+                Leave doesn't carry over. Whatever you haven't used by{" "}
+                <b className="teal">31 December</b> lapses — {daysLeftInYear()} days to go.
+                {position.balance > 0 && " Worth booking something in."}
+              </p>
+            )}
             <h3 style={{ marginTop: 22, fontSize: 15 }}>This year, by type</h3>
             <TypeBreakdown byType={position.byType} meta={LEAVE_META} />
             {position.unpaid > 0 && (
@@ -150,6 +159,23 @@ export default function Dashboard({ me, users, requests, settings, go, actions, 
           <Card className="pad-sm" title="Off today">
             <AwayList requests={awayToday} users={users} />
           </Card>
+
+          {upcoming && (
+            <Card className="pad-sm accent" title="Before you go">
+              <p className="small muted" style={{ marginBottom: 10 }}>
+                {formatDate(upcoming.startDate)} is approved. Work through this before
+                your last working day.
+              </p>
+              <ul className="small" style={{ margin: 0, paddingLeft: 18, lineHeight: 1.9 }}>
+                <li>Slack status — set automatically, check it looks right</li>
+                <li>Post in #indexed-out-of-office with your dates and cover</li>
+                <li>Block Google Calendar as Out of office</li>
+                <li>Turn on your Gmail auto-reply and update your signature</li>
+                <li>Hand over open client work</li>
+                <li>Log the days in Indexed Pulse as Leave</li>
+              </ul>
+            </Card>
+          )}
 
           <Card className="pad-sm" title="Next company holiday">
             {nextHoliday ? (

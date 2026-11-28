@@ -230,6 +230,8 @@ export default async function handler(req, res) {
 
       const employee = (await getDoc("users", request.userId, caller.token)) || {};
       const approved = decision === "approved";
+      // Someone cancelling their own leave doesn't need telling that they did.
+      const selfCancel = decision === "cancelled" && request.userId === caller.id;
 
       await Promise.all([
         decision === "cancelled"
@@ -239,7 +241,7 @@ export default async function handler(req, res) {
               `Your leave has been ${decision}`,
               decisionBlocks(request, employee, decision, caller.name)
             ),
-        sendEmail(
+        selfCancel ? Promise.resolve() : sendEmail(
           employee.email,
           `Your leave has been ${decision}`,
           layout({
@@ -272,6 +274,8 @@ export default async function handler(req, res) {
         ),
       ]);
 
+      // Approval sets the out-of-office status; anything else takes it away,
+      // so a cancelled or rejected request never leaves a stale OOO behind.
       if (approved) await slack.setOOO(employee.email, request.type, request.startDate, request.endDate);
       else await slack.clearOOO(employee.email);
 

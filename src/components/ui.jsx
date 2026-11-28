@@ -138,7 +138,23 @@ export const Spinner = ({ label }) => (
  * plainly rather than as an error — later months fill the gap.
  */
 export function Balance({ position, compact = false }) {
-  const { accrued, taken, pending, balance, projected, fullYear, negative } = position;
+  const { accrued, taken, pending, balance, projected, fullYear, negative, accrues } = position;
+
+  // Part-time contractors, freelancers and interns aren't on the accrual
+  // policy — their time off is set by their own agreement.
+  if (accrues === false) {
+    return (
+      <div>
+        <p className="small">Your time off is set by your own agreement, not by the accrual policy.</p>
+        <table className="data" style={{ fontSize: 14, marginTop: 12 }}>
+          <tbody>
+            <tr><td className="muted">Days taken this year</td><td className="strong right">{taken}</td></tr>
+            {pending > 0 && <tr><td className="muted">Awaiting approval</td><td className="strong right">{pending}</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
   const used = Math.min(taken, accrued || taken || 1);
   const pct = n => `${Math.max(0, Math.min(100, (n / Math.max(accrued, taken, 1)) * 100))}%`;
 

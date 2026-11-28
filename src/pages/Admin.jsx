@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Card, Button, Field, Input, Select, Avatar, Modal, EmptyState, StatusTag } from "../components/ui";
-import { policy, leavePosition, formatDate } from "../lib/leave";
+import { policy, leavePosition, formatDate, EMPLOYMENT_TYPES } from "../lib/leave";
 import { inspect, run as runMigration } from "../lib/migrate";
 
 /* Shown only while v1 data still needs tidying. Runs as the signed-in admin,
@@ -77,7 +77,9 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
   const [tab, setTab] = useState("people");
   const [form, setForm] = useState({ name: "", email: "", role: "member", manager: "" });
   const [editing, setEditing] = useState(null);
-  const [editForm, setEditForm] = useState({ role: "member", manager: "", active: true, joinedAt: "" });
+  const [editForm, setEditForm] = useState({
+    role: "member", manager: "", active: true, joinedAt: "", employmentType: "full_time_employee",
+  });
   const [error, setError] = useState("");
   const [rules, setRules] = useState(() => policy(settings));
 
@@ -119,6 +121,7 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
       manager: user.manager || "",
       active: user.active !== false,
       joinedAt: user.joinedAt || "",
+      employmentType: user.employmentType || "full_time_employee",
     });
   };
 
@@ -128,6 +131,7 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
       manager: editForm.manager || null,
       active: editForm.active,
       joinedAt: editForm.joinedAt || null,
+      employmentType: editForm.employmentType,
     });
     if (ok) setEditing(null);
   };
@@ -174,6 +178,14 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
                 {managers.filter(m => m.id !== editing.id).map(m => (
                   <option key={m.id} value={m.id}>{m.name}</option>
                 ))}
+              </Select>
+            </Field>
+            <Field
+              label="Employment"
+              hint="Only full-time employees and full-time contractors accrue leave. Everyone else's time off is set by their own agreement."
+            >
+              <Select value={editForm.employmentType} onChange={e => setEditForm({ ...editForm, employmentType: e.target.value })}>
+                {EMPLOYMENT_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
               </Select>
             </Field>
             <Field label="Joined Indexed" hint="Someone who joined mid-year earns leave from their joining month.">
@@ -248,7 +260,7 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
                           </td>
                           <td className={manager ? "" : "empty"}>{manager?.name || "—"}</td>
                           <td className={`num ${bal?.negative ? "amber strong" : ""}`}>
-                            {bal ? bal.balance : "—"}
+                            {bal?.accrues === false ? <span className="empty">n/a</span> : bal ? bal.balance : "—"}
                           </td>
                           <td className="num nowrap">
                             <Button size="sm" onClick={() => openEdit(user)} disabled={busy}>Edit</Button>{" "}
