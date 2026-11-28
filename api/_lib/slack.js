@@ -171,6 +171,36 @@ export async function channel(text) {
  * reads as Upcoming until someone updates it — which the out-of-office
  * checklist already asks people to do on their first day off.
  */
+
+/**
+ * Post to a named channel as the app.
+ *
+ * chat.postMessage is preferred because it supports blocks and mentions.
+ * It needs the bot to be in the channel; if it isn't, this falls back to
+ * the incoming webhook so the message still lands, and logs how to fix it
+ * properly.
+ */
+export async function postToChannel(channelId, text, blocks) {
+  const res = await slackPost("chat.postMessage", {
+    channel: channelId,
+    text,
+    ...(blocks ? { blocks } : {}),
+  });
+  if (res.ok) return res;
+
+  if (["not_in_channel", "channel_not_found"].includes(res.error)) {
+    console.warn(
+      `Bot is not in ${channelId}. Invite it with: /invite @Indexed LMS — ` +
+      `falling back to the incoming webhook for now.`
+    );
+    if (WEBHOOK) {
+      await channel(text);
+      return { ok: true, via: "webhook" };
+    }
+  }
+  return res;
+}
+
 export async function setOOO(userIdOrEmail, leaveType, startDate, endDate) {
   if (!USER_TOKEN) {
     console.log("SLACK_USER_TOKEN not set — leaving the status to the person themselves");
