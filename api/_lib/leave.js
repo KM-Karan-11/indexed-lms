@@ -50,10 +50,7 @@ export function parseHolidays(settings) {
 
 export const countryOf = user => user?.country || "IN";
 
-export const holidayApplies = (holiday, country) => {
-  const region = holiday?.region || "all";
-  return region === "all" || region === country;
-};
+export const holidayApplies = () => true; // every company holiday applies to everyone, wherever they're based
 
 export function holidaysFor(user, settings) {
   return parseHolidays(settings).filter(h => holidayApplies(h, countryOf(user)));

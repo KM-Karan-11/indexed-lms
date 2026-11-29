@@ -193,7 +193,7 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
                 {EMPLOYMENT_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
               </Select>
             </Field>
-            <Field label="Based in" hint="Decides which national holidays apply to them.">
+            <Field label="Based in" hint="Where they work from. Company holidays are the same for everyone.">
               <Select value={editForm.country} onChange={e => setEditForm({ ...editForm, country: e.target.value })}>
                 {COUNTRIES.map(c => <option key={c.value} value={c.value}>{c.flag} {c.label}</option>)}
               </Select>

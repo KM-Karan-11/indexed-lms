@@ -119,9 +119,9 @@ export const holidayDateSet = holidays => new Set(holidays.map(h => h.date));
 
 
 /* ── Where people are ───────────────────────────────────────────────────── */
-/* Everyone is in India except Sarah, who is in Nigeria. A holiday applies to
-   one country or to everyone, so Diwali never comes out of a Nigerian
-   colleague's leave and vice versa. */
+/* Where each person is based is kept for reference. Company holidays are the
+   same for everyone (the agreed Indian list); any other day off comes from
+   the 15 days of leave. */
 
 export const COUNTRIES = [
   { value: "IN", label: "India", flag: "🇮🇳" },
@@ -143,10 +143,7 @@ export const regionLabel = region =>
   REGIONS.find(r => r.value === (region || "all"))?.short || "All";
 
 /** Does this holiday apply to someone in that country? */
-export const holidayApplies = (holiday, country) => {
-  const region = holiday?.region || "all";
-  return region === "all" || region === country;
-};
+export const holidayApplies = () => true; // every company holiday applies to everyone, wherever they're based
 
 /** Only the holidays that actually give this person a day off. */
 export function holidaysFor(user, settings) {
