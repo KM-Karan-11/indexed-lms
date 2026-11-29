@@ -111,8 +111,9 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
       role: form.role,
       manager: form.manager || null,
       country: form.country,
+      joinedAt: form.joinedAt || null,
     });
-    if (ok) setForm({ name: "", email: "", role: "member", manager: "", country: "IN" });
+    if (ok) setForm({ name: "", email: "", role: "member", manager: "", country: "IN", joinedAt: "" });
     else setError("Couldn't add them. Try again.");
   };
 
@@ -238,7 +239,7 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
                 <table className="data wide">
                   <thead>
                     <tr>
-                      <th>Person</th><th>Role</th><th>Based in</th><th>Reports to</th><th className="num">Balance</th><th className="num">Actions</th>
+                      <th>Person</th><th>Role</th><th>Based in</th><th>Joined</th><th>Reports to</th><th className="num">Balance</th><th className="num">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -270,6 +271,11 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
                           <td className="nowrap">
                             {COUNTRIES.find(c => c.value === countryOf(user))?.flag}{" "}
                             {COUNTRIES.find(c => c.value === countryOf(user))?.label}
+                          </td>
+                          <td className="nowrap">
+                            {user.joinedAt
+                              ? formatDate(user.joinedAt)
+                              : <button type="button" className="linkish" style={{ color: "var(--amber)", padding: 0, fontSize: "inherit" }} onClick={() => openEdit(user)} title="Without a joining date they earn leave from the start of the year">Not set</button>}
                           </td>
                           <td className={manager ? "" : "empty"}>{manager?.name || "—"}</td>
                           <td className={`num ${bal?.negative ? "amber strong" : ""}`}>
@@ -321,6 +327,9 @@ export default function Admin({ me, users, requests, settings, actions, busy, do
                   <Select value={form.country} onChange={e => setForm({ ...form, country: e.target.value })}>
                     {COUNTRIES.map(c => <option key={c.value} value={c.value}>{c.flag} {c.label}</option>)}
                   </Select>
+                </Field>
+                <Field label="Joined Indexed" hint="They earn leave from their joining month.">
+                  <Input type="date" value={form.joinedAt || ""} onChange={e => setForm({ ...form, joinedAt: e.target.value })} />
                 </Field>
                 {error && <p className="error-text">{error}</p>}
                 <Button variant="primary" onClick={addPerson} disabled={busy}>Add to roster</Button>
