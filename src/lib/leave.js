@@ -16,7 +16,7 @@ export const LEAVE_META = {
 };
 
 /*
- * Leave policy (effective April 2026)
+ * Leave policy (effective 1 January 2026)
  * ───────────────────────────────────
  * Everyone earns a single pooled allowance: 1.25 days per month, 15 a year.
  * Personal and sick leave both draw on it. Unpaid Leave does not — it is
@@ -30,7 +30,7 @@ export const LEAVE_META = {
 
 export const ACCRUAL_PER_MONTH = 1.25;
 export const ANNUAL_ENTITLEMENT = 15;
-export const POLICY_START = "2026-04-01";
+export const POLICY_START = "2026-01-01";
 
 /** Leave types that come out of the paid allowance. */
 export const PAID_TYPES = ["Personal Leave", "Sick Leave"];

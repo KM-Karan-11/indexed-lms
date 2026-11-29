@@ -10,7 +10,7 @@
 
 export const ACCRUAL_PER_MONTH = 1.25;
 export const ANNUAL_ENTITLEMENT = 15;
-export const POLICY_START = "2026-04-01";
+export const POLICY_START = "2026-01-01";
 export const PAID_TYPES = ["Personal Leave", "Sick Leave"];
 
 export const drawsOnAllowance = type => PAID_TYPES.includes(type);
