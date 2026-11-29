@@ -86,6 +86,30 @@ export function holidayBlock(holidays, today) {
   return { names, end, back: addDays(end, 1) };
 }
 
+/**
+ * The holiday run that starts on the next working day, if today is a working day just before it.
+ * Friday before a Monday holiday counts; a day that is itself a holiday doesn't (the heads-up already went).
+ */
+export function upcomingHoliday(holidays, today) {
+  const isWeekend = iso => [0, 6].includes(new Date(`${iso}T00:00:00`).getDay());
+  if (isWeekend(today) || holidays.some(h => h.date === today)) return null;
+  let next = addDays(today, 1);
+  while (isWeekend(next)) next = addDays(next, 1);
+  const block = holidayBlock(holidays, next);
+  return block ? { ...block, start: next } : null;
+}
+
+/** The day before a company holiday, a heads-up in the out-of-office channel. */
+async function postHolidayHeadsUp(settings, today, target) {
+  const h = upcomingHoliday(leave.parseHolidays(settings), today);
+  if (!h) return null;
+  const when = h.start === addDays(today, 1) ? "Tomorrow" : pretty(h.start, { weekday: "long" });
+  const what = h.names.join(" and ");
+  const text = `🎉 *${when} is a company holiday: ${what}.* Indexed is closed${h.end > h.start ? ` until ${pretty(h.end)}` : ""}, and everyone's back on ${pretty(h.back, { weekday: "long", day: "numeric", month: "short" })}. Please wrap up anything urgent today and let clients know if they're expecting something.`;
+  const posted = await slack.postToChannel(target, text.replace(/\*/g, ""), [{ type: "section", text: { type: "mrkdwn", text } }]);
+  return { text, ok: posted.ok };
+}
+
 /** On a company holiday, everyone's Slack status shows it until the holiday (and any weekend after) is over. */
 async function setHolidayStatuses(users, settings, today) {
   const block = holidayBlock(leave.parseHolidays(settings), today);
@@ -127,8 +151,14 @@ export default async function handler(req, res) {
     const byId = Object.fromEntries(users.map(u => [u.id, u]));
     const { offToday, backToday, comingUp } = selectLeave(requests, today);
     const holidayStatus = isPreview ? null : await setHolidayStatuses(users, settings, today);
+    const holidayHeadsUp = await postHolidayHeadsUp(settings, today, target);
 
-    if (!offToday.length && !comingUp.length && !backToday.length) {
+    // Company holidays today or in the next seven days, for the digest.
+    const holidaysSoon = leave.parseHolidays(settings)
+      .filter(h => h.date >= today && h.date <= addDays(today, 7))
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    if (!offToday.length && !comingUp.length && !backToday.length && !holidaysSoon.length) {
       console.log("Nobody off or returning — not posting.");
       if (isPreview) {
         await slack.postToChannel(
@@ -136,7 +166,7 @@ export default async function handler(req, res) {
           "Digest preview: nobody is off today and nobody is off in the next week, so on a real weekday morning this would post nothing at all."
         );
       }
-      return res.status(200).json({ ok: true, posted: false, reason: "quiet day", preview: isPreview, holidayStatus });
+      return res.status(200).json({ ok: true, posted: false, reason: "quiet day", preview: isPreview, holidayStatus, holidayHeadsUp });
     }
 
     const lines = [];
@@ -168,6 +198,12 @@ export default async function handler(req, res) {
       lines.push("");
     }
 
+    if (holidaysSoon.length) {
+      lines.push(`*Company holidays*`);
+      for (const h of holidaysSoon) lines.push(`🎉 ${h.date === today ? "Today" : pretty(h.date)} — ${h.name}`);
+      lines.push("");
+    }
+
     if (backToday.length) {
       const names = [];
       for (const r of backToday) names.push(await mention(byId[r.userId]));
@@ -193,8 +229,9 @@ export default async function handler(req, res) {
       },
     ];
 
-    const summary =
-      offToday.length
+    const summary = !offToday.length && !comingUp.length && !backToday.length
+      ? `${holidaysSoon.length} company holiday${holidaysSoon.length === 1 ? "" : "s"} this week`
+      : offToday.length
         ? `${offToday.length} off today` + (comingUp.length ? `, ${comingUp.length} coming up` : "")
         : `${comingUp.length} off in the next week`;
 
@@ -213,6 +250,7 @@ export default async function handler(req, res) {
       comingUp: comingUp.length,
       backToday: backToday.length,
       holidayStatus,
+      holidayHeadsUp,
     });
   } catch (err) {
     console.error("digest failed:", err);
