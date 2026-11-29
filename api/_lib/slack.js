@@ -238,6 +238,18 @@ export async function setOOO(userIdOrEmail, leaveType, startDate, endDate) {
   }
 }
 
+/** Set a public-holiday status for one person, expiring at `expiryUnix`. Returns Slack's error, if any. */
+export async function setHolidayStatus(userIdOrEmail, text, expiryUnix) {
+  if (!USER_TOKEN) return "SLACK_USER_TOKEN not set";
+  const userId = userIdOrEmail?.startsWith?.("U") ? userIdOrEmail : await lookupUserId(userIdOrEmail);
+  if (!userId) return "not in Slack";
+  const res = await slackPost("users.profile.set", {
+    user: userId,
+    profile: { status_text: text.slice(0, 100), status_emoji: ":date:", status_expiration: expiryUnix },
+  }, USER_TOKEN);
+  return res.ok ? null : res.error;
+}
+
 export async function clearOOO(userIdOrEmail) {
   if (!USER_TOKEN) return;
   const userId = userIdOrEmail?.startsWith?.("U")

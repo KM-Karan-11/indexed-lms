@@ -67,6 +67,40 @@ export function selectLeave(requests, today, horizonDays = 7) {
   };
 }
 
+/**
+ * If today is a company holiday, the run of days off it starts or sits in: the holidays plus any
+ * weekend straight after, so a Thursday–Friday Diwali is off until Sunday and everyone is back Monday.
+ * Exported so the dates can be tested without Slack or Firestore.
+ */
+export function holidayBlock(holidays, today) {
+  const byDate = new Map(holidays.map(h => [h.date, h]));
+  if (!byDate.has(today)) return null;
+  const isWeekend = iso => [0, 6].includes(new Date(`${iso}T00:00:00`).getDay());
+  const names = [];
+  let end = today;
+  for (let d = today; byDate.has(d) || isWeekend(d); d = addDays(d, 1)) {
+    const name = byDate.get(d)?.name.replace(/\s*\(in lieu[^)]*\)/i, "").trim(); // keep the status short
+    if (name && !names.includes(name)) names.push(name);
+    end = d;
+  }
+  return { names, end, back: addDays(end, 1) };
+}
+
+/** On a company holiday, everyone's Slack status shows it until the holiday (and any weekend after) is over. */
+async function setHolidayStatuses(users, settings, today) {
+  const block = holidayBlock(leave.parseHolidays(settings), today);
+  if (!block) return null;
+  const text = `Public holiday – ${block.names.join(", ")} · back ${pretty(block.back)}`;
+  const expiry = Math.floor(new Date(`${block.end}T23:59:59+05:30`).getTime() / 1000);
+  const result = { text, set: 0, skipped: [] };
+  for (const u of users.filter(x => x.active !== false && x.email)) {
+    const err = await slack.setHolidayStatus(u.email, text, expiry);
+    if (err) result.skipped.push(`${u.name}: ${err}`); else result.set++;
+  }
+  console.log(`Holiday status "${text}" set for ${result.set}; skipped:`, result.skipped.join("; ") || "none");
+  return result;
+}
+
 export default async function handler(req, res) {
   // Vercel's scheduler sends the secret; anyone else is turned away.
   const auth = req.headers.authorization || "";
@@ -92,6 +126,7 @@ export default async function handler(req, res) {
     const today = todayISO();
     const byId = Object.fromEntries(users.map(u => [u.id, u]));
     const { offToday, backToday, comingUp } = selectLeave(requests, today);
+    const holidayStatus = isPreview ? null : await setHolidayStatuses(users, settings, today);
 
     if (!offToday.length && !comingUp.length && !backToday.length) {
       console.log("Nobody off or returning — not posting.");
@@ -101,7 +136,7 @@ export default async function handler(req, res) {
           "Digest preview: nobody is off today and nobody is off in the next week, so on a real weekday morning this would post nothing at all."
         );
       }
-      return res.status(200).json({ ok: true, posted: false, reason: "quiet day", preview: isPreview });
+      return res.status(200).json({ ok: true, posted: false, reason: "quiet day", preview: isPreview, holidayStatus });
     }
 
     const lines = [];
@@ -177,6 +212,7 @@ export default async function handler(req, res) {
       offToday: offToday.length,
       comingUp: comingUp.length,
       backToday: backToday.length,
+      holidayStatus,
     });
   } catch (err) {
     console.error("digest failed:", err);
