@@ -5,6 +5,21 @@ import {
   REGIONS, regionLabel, holidayApplies, countryOf, countryLabel,
 } from "../lib/leave";
 
+/* The 2027 public holidays agreed with Anjan: 10 Indian holidays for everyone. One on a Saturday moves to the
+   Friday before, one on a Sunday to the Monday after. Eid and the Diwali/Holi dates follow the lunar calendar. */
+const HOLIDAYS_2027 = [
+  ["2027-01-01", "New Year's Day"],
+  ["2027-01-26", "Republic Day"],
+  ["2027-03-09", "Eid al-Fitr (subject to moon sighting)"],
+  ["2027-03-22", "Holi"],
+  ["2027-03-26", "Good Friday"],
+  ["2027-08-16", "Independence Day (in lieu of 15 Aug, a Sunday)"],
+  ["2027-10-01", "Gandhi Jayanti (in lieu of 2 Oct, a Saturday)"],
+  ["2027-10-28", "Diwali (Choti Diwali)"],
+  ["2027-10-29", "Diwali (Lakshmi Puja)"],
+  ["2027-12-24", "Christmas (in lieu of 25 Dec, a Saturday)"],
+];
+
 const MONTH_NAMES = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 
 export default function Holidays({ me, settings, actions, busy }) {
@@ -67,6 +82,16 @@ export default function Holidays({ me, settings, actions, busy }) {
   };
 
   const daysAway = iso => datesBetween(today, iso).length - 1;
+
+  /* One click adds the agreed 2027 list (skipping any date already set for everyone). */
+  const missing2027 = HOLIDAYS_2027.filter(([date]) => !holidays.some(h => h.date === date && (h.region || "all") === "all"));
+  const add2027 = async () => {
+    if (!window.confirm(`Add ${missing2027.length} public holidays for 2027, for everyone?`)) return;
+    const stamp = Date.now();
+    const added = missing2027.map(([date, name], i) => ({ id: `h-${stamp}-${i}`, date, name, region: "all" }));
+    const ok = await actions.saveHolidays([...holidays, ...added]);
+    if (!ok) setError("Couldn't add the 2027 holidays. Try again.");
+  };
 
   return (
     <>
@@ -162,6 +187,15 @@ export default function Holidays({ me, settings, actions, busy }) {
               <p className="muted small">Nothing upcoming.</p>
             )}
           </Card>
+
+          {isAdmin && missing2027.length > 0 && (
+            <Card className="pad-sm" title="2027 public holidays">
+              <p className="small muted" style={{ marginBottom: 10 }}>
+                The 10 Indian public holidays for 2027, for everyone. Weekend ones are moved to the Friday before or the Monday after.
+              </p>
+              <Button variant="primary" onClick={add2027} disabled={busy}>Add the 2027 public holidays ({missing2027.length})</Button>
+            </Card>
+          )}
 
           {isAdmin && (
             <Card className="pad-sm" title={editing ? "Edit holiday" : "Add a holiday"}>
