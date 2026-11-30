@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import { Card, Button, Field, Input, Textarea, Avatar, Balance, TypeBreakdown, Spinner } from "../components/ui";
-import { leavePosition, LEAVE_META, workingDays, holidaysFor, formatDate } from "../lib/leave";
+import { leavePosition, LEAVE_META, requestDays, daysText, halfDayLabel, holidaysFor, formatDate } from "../lib/leave";
 
 const PRIVATE_FIELDS = ["birthdate", "mobile", "city", "country", "emergencyName", "emergencyRelation", "emergencyPhone", "bio"];
 
@@ -235,8 +235,7 @@ export default function Profile({ me, users, requests, settings, actions, busy, 
                     <span className="who">
                       <b>{r.type}</b>
                       <small>
-                        {formatDate(r.startDate)} · {workingDays(r.startDate, r.endDate, holidays)} day
-                        {workingDays(r.startDate, r.endDate, holidays) === 1 ? "" : "s"}
+                        {formatDate(r.startDate)} · {halfDayLabel(r) || daysText(requestDays(r, holidays))}
                       </small>
                     </span>
                   </div>

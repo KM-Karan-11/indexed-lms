@@ -153,7 +153,7 @@ function Workspace() {
     return {
       toast: notify,
 
-      submitRequest: withBusy(async ({ type, startDate, endDate, reason }) => {
+      submitRequest: withBusy(async ({ type, startDate, endDate, reason, halfDay }) => {
         const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         const request = {
           id,
@@ -164,6 +164,7 @@ function Workspace() {
           startDate,
           endDate,
           reason: reason || "",
+          halfDay: startDate === endDate && (halfDay === "morning" || halfDay === "afternoon") ? halfDay : null,
           status: "pending",
           createdAt: new Date().toISOString(),
           managerId: me.manager || null,

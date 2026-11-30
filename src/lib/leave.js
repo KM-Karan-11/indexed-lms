@@ -165,12 +165,31 @@ export function workingDays(startISO, endISO, holidays = []) {
   return datesBetween(startISO, endISO).filter(iso => !isWeekend(parseISO(iso)) && !skip.has(iso)).length;
 }
 
+/* ── Half days ─────────────────────────────────────────────────────────── */
+/* A one-day request can be for half the day: `halfDay` is "morning" or
+   "afternoon", and it counts as 0.5 of a day everywhere. */
+
+export const HALF_DAY_LABEL = { morning: "Morning off", afternoon: "Afternoon off" };
+export const isHalfDay = request =>
+  !!request && (request.halfDay === "morning" || request.halfDay === "afternoon") && request.startDate === request.endDate;
+export const halfDayLabel = request => (isHalfDay(request) ? HALF_DAY_LABEL[request.halfDay] : "");
+
+/** How many days a request takes: its working days, or 0.5 for a half day. */
+export function requestDays(request, holidays = []) {
+  const n = workingDays(request.startDate, request.endDate, holidays);
+  return isHalfDay(request) && n > 0 ? 0.5 : n;
+}
+
+/** "half a day", "1 day", "3 days". */
+export const daysText = n => (n === 0.5 ? "half a day" : `${n} day${n === 1 ? "" : "s"}`);
+
 /** Working days of a request that fall inside a given calendar year. */
 export function workingDaysInYear(request, year, holidays = []) {
   const skip = holidayDateSet(holidays);
-  return datesBetween(request.startDate, request.endDate).filter(
+  const n = datesBetween(request.startDate, request.endDate).filter(
     iso => iso.startsWith(String(year)) && !isWeekend(parseISO(iso)) && !skip.has(iso)
   ).length;
+  return isHalfDay(request) && n > 0 ? 0.5 : n;
 }
 
 /* ── Accrual and balances ───────────────────────────────────────────────── */

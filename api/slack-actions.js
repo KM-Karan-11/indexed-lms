@@ -154,13 +154,13 @@ export default async function handler(req, res) {
           text: {
             type: "mrkdwn",
             text: approved
-              ? `Your Slack status is set to OOO until ${prettyDate(request.endDate)}.\n<${APP_URL}|View in Indexed LMS>`
+              ? `${request.halfDay && request.startDate === request.endDate ? `Your Slack status will show your ${request.halfDay} off on ${prettyDate(request.startDate)}.` : `Your Slack status is set to OOO until ${prettyDate(request.endDate)}.`}\n<${APP_URL}|View in Indexed LMS>`
               : `<${APP_URL}|View in Indexed LMS>`,
           },
         },
       ]),
       slack.channel(
-        `*${employee.name}*'s leave was *${decision}* by ${decider.name}${approved ? ` · OOO until ${prettyDate(request.endDate)}` : ""}`
+        `*${employee.name}*'s leave was *${decision}* by ${decider.name}${approved ? (request.halfDay && request.startDate === request.endDate ? ` · ${request.halfDay} off ${prettyDate(request.startDate)}` : ` · OOO until ${prettyDate(request.endDate)}`) : ""}`
       ),
       sendEmail(
         employee.email,
@@ -186,7 +186,7 @@ export default async function handler(req, res) {
       ),
     ]);
 
-    if (approved) await slack.setOOO(employee.email, request.type, request.startDate, request.endDate);
+    if (approved) await slack.setOOO(employee.email, request.type, request.startDate, request.endDate, request.halfDay && request.startDate === request.endDate ? request.halfDay : null);
 
     console.log(`${decision} ${requestId} by ${decider.email}`);
     return res.status(200).send("");

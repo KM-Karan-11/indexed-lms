@@ -176,6 +176,7 @@ export default async function handler(req, res) {
       for (const r of offToday) {
         const who = await mention(byId[r.userId]);
         const emoji = LEAVE_EMOJI[r.type] || "📋";
+        if (leave.isHalfDay(r)) { lines.push(`${emoji} ${who} — ${leave.halfDayText(r)}`); continue; }
         const back = pretty(addDays(r.endDate, 1));
         lines.push(`${emoji} ${who} — back ${back}`);
       }
@@ -188,12 +189,12 @@ export default async function handler(req, res) {
         const who = await mention(byId[r.userId]);
         const emoji = LEAVE_EMOJI[r.type] || "📋";
         const holidays = leave.holidaysFor(byId[r.userId], settings);
-        const days = leave.workingDays(r.startDate, r.endDate, holidays);
+        const days = leave.requestDays(r, holidays);
         const span =
           r.startDate === r.endDate
             ? pretty(r.startDate)
             : `${pretty(r.startDate)} – ${pretty(r.endDate)}`;
-        lines.push(`${emoji} ${who} — ${span} (${days} day${days === 1 ? "" : "s"})`);
+        lines.push(`${emoji} ${who} — ${span} (${leave.isHalfDay(r) ? leave.halfDayText(r) : leave.daysText(days)})`);
       }
       lines.push("");
     }

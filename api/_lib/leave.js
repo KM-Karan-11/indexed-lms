@@ -61,11 +61,24 @@ export function workingDays(startISO, endISO, holidays = []) {
   return datesBetween(startISO, endISO).filter(iso => !isWeekend(parseISO(iso)) && !skip.has(iso)).length;
 }
 
+/* A one-day request can be for half the day ("morning" or "afternoon"); it counts as 0.5. */
+export const isHalfDay = request =>
+  !!request && (request.halfDay === "morning" || request.halfDay === "afternoon") && request.startDate === request.endDate;
+export const halfDayText = request => (isHalfDay(request) ? (request.halfDay === "morning" ? "morning off" : "afternoon off") : "");
+
+export function requestDays(request, holidays = []) {
+  const n = workingDays(request.startDate, request.endDate, holidays);
+  return isHalfDay(request) && n > 0 ? 0.5 : n;
+}
+
+export const daysText = n => (n === 0.5 ? "half a day" : `${n} day${n === 1 ? "" : "s"}`);
+
 function workingDaysInYear(request, year, holidays) {
   const skip = new Set(holidays.map(h => h.date));
-  return datesBetween(request.startDate, request.endDate).filter(
+  const n = datesBetween(request.startDate, request.endDate).filter(
     iso => iso.startsWith(String(year)) && !isWeekend(parseISO(iso)) && !skip.has(iso)
   ).length;
+  return isHalfDay(request) && n > 0 ? 0.5 : n;
 }
 
 export function policy(settings) {

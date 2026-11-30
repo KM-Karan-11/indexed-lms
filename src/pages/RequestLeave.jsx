@@ -27,6 +27,7 @@ export default function RequestLeave({ me, users, requests, settings, go, action
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [reason, setReason] = useState("");
+  const [halfDay, setHalfDay] = useState(""); // "", "morning" or "afternoon"
   const [error, setError] = useState("");
 
   const holidays = useMemo(() => holidaysFor(me, settings), [me, settings]);
@@ -35,7 +36,11 @@ export default function RequestLeave({ me, users, requests, settings, go, action
   const today = todayISO();
 
   const valid = start && end && end >= start;
-  const working = valid ? workingDays(start, end, holidays) : 0;
+  const fullDays = valid ? workingDays(start, end, holidays) : 0;
+  // Half a day is only possible when the request is a single working day.
+  const canHalf = valid && start === end && fullDays === 1;
+  const half = canHalf && halfDay ? halfDay : "";
+  const working = half ? 0.5 : fullDays;
   const calendar = valid ? calendarDays(start, end) : 0;
 
   const position = useMemo(() => leavePosition(me, requests, settings), [me, requests, settings]);
@@ -86,9 +91,9 @@ export default function RequestLeave({ me, users, requests, settings, go, action
       return setError("Those dates are all weekends or company holidays — there's nothing to request.");
     }
 
-    const ok = await actions.submitRequest({ type, startDate: start, endDate: end, reason: reason.trim() });
+    const ok = await actions.submitRequest({ type, startDate: start, endDate: end, reason: reason.trim(), halfDay: half || null });
     if (ok) {
-      setStart(""); setEnd(""); setReason(""); setType(LEAVE_TYPES[0]);
+      setStart(""); setEnd(""); setReason(""); setHalfDay(""); setType(LEAVE_TYPES[0]);
       go("dashboard");
     } else {
       setError("Couldn't submit that request. Try again in a moment.");
@@ -160,10 +165,20 @@ export default function RequestLeave({ me, users, requests, settings, go, action
               <div className="inner-card" style={{ marginTop: 16 }}>
                 <div className="row-between">
                   <span className="strong">
-                    {working} working day{working === 1 ? "" : "s"}
+                    {half ? "Half a day" : `${working} working day${working === 1 ? "" : "s"}`}
                   </span>
                   <span className="small muted">{calendar} calendar day{calendar === 1 ? "" : "s"}</span>
                 </div>
+                {canHalf && (
+                  <div className="row" role="radiogroup" aria-label="How much of the day" style={{ gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+                    {[["", "Full day"], ["morning", "Morning off"], ["afternoon", "Afternoon off"]].map(([v, label]) => (
+                      <Button key={v || "full"} size="sm" variant={halfDay === v ? "primary" : undefined}
+                        role="radio" aria-checked={halfDay === v} onClick={() => setHalfDay(v)}>
+                        {label}
+                      </Button>
+                    ))}
+                  </div>
+                )}
                 {(skipped.weekend > 0 || skipped.holidays.length > 0) && (
                   <p className="small muted" style={{ marginTop: 6 }}>
                     Not counted:{" "}

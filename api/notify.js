@@ -45,7 +45,7 @@ function approvalBlocks(request, employee, context) {
       type: "section",
       fields: [
         { type: "mrkdwn", text: `*Type*\n${request.type}` },
-        { type: "mrkdwn", text: `*Working days*\n${days}` },
+        { type: "mrkdwn", text: `*Working days*\n${leave.isHalfDay(request) ? `0.5 (${leave.halfDayText(request)})` : days}` },
         { type: "mrkdwn", text: `*From*\n${prettyDate(request.startDate)}` },
         { type: "mrkdwn", text: `*To*\n${prettyDate(request.endDate)}` },
         { type: "mrkdwn", text: standing },
@@ -119,7 +119,7 @@ function decisionBlocks(request, employee, decision, deciderName) {
       text: {
         type: "mrkdwn",
         text: approved
-          ? `Your Slack status is set to OOO until ${prettyDate(request.endDate)}.\n<${APP_URL}|View in Indexed LMS>`
+          ? `${leave.isHalfDay(request) ? `Your Slack status will show your ${leave.halfDayText(request)} on ${prettyDate(request.startDate)}.` : `Your Slack status is set to OOO until ${prettyDate(request.endDate)}.`}\n<${APP_URL}|View in Indexed LMS>`
           : `Have a word with your manager if you need to.\n<${APP_URL}|View in Indexed LMS>`,
       },
     },
@@ -157,7 +157,7 @@ export default async function handler(req, res) {
         listDocs("requests", caller.token),
       ]);
       const holidays = leave.parseHolidays(settings);
-      const days = leave.workingDays(request.startDate, request.endDate, holidays);
+      const days = leave.requestDays(request, holidays);
       const position = leave.leavePosition(
         { id: request.userId, joinedAt: employee.joinedAt },
         allRequests,
@@ -204,7 +204,7 @@ export default async function handler(req, res) {
             )
           : Promise.resolve(),
         slack.channel(
-          `${emoji} *${employee.name}* requested ${days} day${days === 1 ? "" : "s"} of ${request.type.toLowerCase()} · ${manager?.name || "no manager assigned"}`
+          `${emoji} *${employee.name}* requested ${leave.daysText(days)}${leave.isHalfDay(request) ? ` (${leave.halfDayText(request)})` : ""} of ${request.type.toLowerCase()} · ${manager?.name || "no manager assigned"}`
         ),
       ]);
 
@@ -270,13 +270,13 @@ export default async function handler(req, res) {
           })
         ),
         slack.channel(
-          `*${employee.name}*'s leave was *${decision}* by ${caller.name}${approved ? ` · OOO until ${prettyDate(request.endDate)}` : ""}`
+          `*${employee.name}*'s leave was *${decision}* by ${caller.name}${approved ? (request.halfDay && request.startDate === request.endDate ? ` · ${request.halfDay} off ${prettyDate(request.startDate)}` : ` · OOO until ${prettyDate(request.endDate)}`) : ""}`
         ),
       ]);
 
       // Approval sets the out-of-office status; anything else takes it away,
       // so a cancelled or rejected request never leaves a stale OOO behind.
-      if (approved) await slack.setOOO(employee.email, request.type, request.startDate, request.endDate);
+      if (approved) await slack.setOOO(employee.email, request.type, request.startDate, request.endDate, request.halfDay && request.startDate === request.endDate ? request.halfDay : null);
       else await slack.clearOOO(employee.email);
 
       return res.status(200).json({ ok: true, decision });

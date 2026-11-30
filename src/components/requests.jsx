@@ -3,7 +3,9 @@ import {
   LEAVE_META,
   formatDate,
   formatRange,
-  workingDays,
+  requestDays,
+  daysText,
+  halfDayLabel,
   calendarDays,
   holidaysFor,
   todayISO,
@@ -11,7 +13,7 @@ import {
 
 /** One leave request as a clickable row. */
 export function RequestRow({ request, user, holidays, onOpen, showWho = false }) {
-  const days = workingDays(request.startDate, request.endDate, holidays);
+  const days = requestDays(request, holidays);
   const meta = LEAVE_META[request.type] || {};
 
   return (
@@ -22,7 +24,7 @@ export function RequestRow({ request, user, holidays, onOpen, showWho = false })
           {showWho ? `${user?.name || request.userName || "Someone"} · ${request.type}` : request.type}
         </span>
         <span className="req-meta">
-          {formatRange(request.startDate, request.endDate)} · {days} working day{days === 1 ? "" : "s"}
+          {formatRange(request.startDate, request.endDate)} · {halfDayLabel(request) ? `${halfDayLabel(request)} (half a day)` : `${days} working day${days === 1 ? "" : "s"}`}
         </span>
         {request.reason && <span className="req-note">{request.reason}</span>}
       </span>
@@ -61,7 +63,7 @@ export function LeaveDetail({ request, users, settings, me, onClose, onDecide, o
   const employee = users.find(u => u.id === request.userId);
   const holidays = holidaysFor(employee, settings);
   const manager = users.find(u => u.id === request.managerId);
-  const working = workingDays(request.startDate, request.endDate, holidays);
+  const working = requestDays(request, holidays);
   const calendar = calendarDays(request.startDate, request.endDate);
   const meta = LEAVE_META[request.type] || {};
 
@@ -80,7 +82,7 @@ export function LeaveDetail({ request, users, settings, me, onClose, onDecide, o
     ["Manager", manager?.name || "Unassigned"],
     ["From", formatDate(request.startDate)],
     ["To", formatDate(request.endDate)],
-    ["Working days", `${working} (${calendar} calendar day${calendar === 1 ? "" : "s"})`],
+    ["Working days", halfDayLabel(request) ? `0.5 (${halfDayLabel(request).toLowerCase()})` : `${working} (${calendar} calendar day${calendar === 1 ? "" : "s"})`],
     ["Reason", request.reason || null],
     ["Submitted", request.createdAt ? formatDate(request.createdAt.slice(0, 10)) : null],
     ["Decided", request.decidedAt ? formatDate(request.decidedAt.slice(0, 10)) : null],

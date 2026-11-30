@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Card, Field, Select, Avatar, EmptyState } from "../components/ui";
 import {
   parseHolidays,
-  workingDays,
+  requestDays,
   workingDaysInYear,
   LEAVE_TYPES,
   LEAVE_META,
@@ -47,7 +47,7 @@ export default function Analytics({ users, requests, settings }) {
 
   const daysOf = r =>
     year === "all"
-      ? workingDays(r.startDate, r.endDate, holidays)
+      ? requestDays(r, holidays)
       : workingDaysInYear(r, Number(year), holidays);
 
   const totalDays = scope.reduce((sum, r) => sum + daysOf(r), 0);

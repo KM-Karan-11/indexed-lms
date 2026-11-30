@@ -10,7 +10,8 @@ import {
   outOn,
   formatDate,
   LEAVE_META,
-  workingDays,
+  requestDays,
+  daysText,
   datesBetween,
 } from "../lib/leave";
 
@@ -203,12 +204,12 @@ export default function Dashboard({ me, users, requests, settings, go, actions, 
             <Card className="pad-sm accent" title={`Awaiting you (${awaitingMe.length})`}>
               {awaitingMe.slice(0, 4).map(r => {
                 const who = users.find(u => u.id === r.userId);
-                const d = workingDays(r.startDate, r.endDate, holidays);
+                const d = requestDays(r, holidays);
                 return (
                   <button className="out-row" key={r.id} onClick={() => setOpen(r)} style={{ width: "100%", background: "none", border: 0, borderTop: "1px solid var(--line)", cursor: "pointer", textAlign: "left" }}>
                     <span className="who">
                       <b>{who?.name || r.userName}</b>
-                      <small>{r.type} · {d} day{d === 1 ? "" : "s"}</small>
+                      <small>{r.type} · {daysText(d)}</small>
                     </span>
                   </button>
                 );

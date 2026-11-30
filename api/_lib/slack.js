@@ -201,7 +201,7 @@ export async function postToChannel(channelId, text, blocks) {
   return res;
 }
 
-export async function setOOO(userIdOrEmail, leaveType, startDate, endDate) {
+export async function setOOO(userIdOrEmail, leaveType, startDate, endDate, halfDay = null) {
   if (!USER_TOKEN) {
     console.log("SLACK_USER_TOKEN not set — leaving the status to the person themselves");
     return;
@@ -220,7 +220,9 @@ export async function setOOO(userIdOrEmail, leaveType, startDate, endDate) {
   const res = await slackPost("users.profile.set", {
     user: userId,
     profile: {
-      status_text: started
+      status_text: halfDay
+        ? `${halfDay === "morning" ? "Morning" : "Afternoon"} off${started ? "" : ` on ${pretty(startDate)}`}`
+        : started
         ? `Out of office – back ${pretty(endDate)}`
         : `Upcoming out of office – ${pretty(startDate)} to ${pretty(endDate)}`,
       status_emoji: `:${OOO_EMOJI[leaveType] || "palm_tree"}:`,

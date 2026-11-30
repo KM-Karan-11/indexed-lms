@@ -3,7 +3,8 @@ import { Card, Button, Avatar, StatusTag, EmptyState } from "../components/ui";
 import { LeaveDetail } from "../components/requests";
 import {
   holidaysFor,
-  workingDays,
+  requestDays,
+  halfDayLabel,
   formatRange,
   formatDate,
   leavePosition,
@@ -96,7 +97,7 @@ export default function Approvals({ me, users, requests, settings, actions, busy
           {visible.map(request => {
             const employee = users.find(u => u.id === request.userId);
             const holidays = holidaysOf(employee);
-            const days = workingDays(request.startDate, request.endDate, holidays);
+            const days = requestDays(request, holidays);
             const pos = employee ? leavePosition(employee, requests, settings) : null;
             const deducts = drawsOnAllowance(request.type);
             const short = request.status === "pending"
@@ -114,10 +115,10 @@ export default function Approvals({ me, users, requests, settings, actions, busy
                         {employee?.name || request.userName}
                       </div>
                       <div className="small muted">
-                        {LEAVE_META[request.type]?.icon} {request.type} · {formatRange(request.startDate, request.endDate)}
+                        {LEAVE_META[request.type]?.icon} {request.type} · {formatRange(request.startDate, request.endDate)}{halfDayLabel(request) ? ` · ${halfDayLabel(request)}` : ""}
                       </div>
                       <div className="small" style={{ marginTop: 4 }}>
-                        <b>{days}</b> working day{days === 1 ? "" : "s"}
+                        {days === 0.5 ? <b>Half a day</b> : <><b>{days}</b> working day{days === 1 ? "" : "s"}</>}
                         {pos?.accrues === false ? (
                           <span className="muted">{" · "}not on the accrual policy</span>
                         ) : pos && deducts ? (
