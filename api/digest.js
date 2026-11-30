@@ -158,7 +158,11 @@ export default async function handler(req, res) {
       .filter(h => h.date >= today && h.date <= addDays(today, 7))
       .sort((a, b) => a.date.localeCompare(b.date));
 
-    if (!offToday.length && !comingUp.length && !backToday.length && !holidaysSoon.length) {
+    // Mondays always post, so the week starts with a clear picture even when nobody is off.
+    const isMonday = new Date(`${today}T00:00:00Z`).getUTCDay() === 1;
+    const quiet = !offToday.length && !comingUp.length && !backToday.length && !holidaysSoon.length;
+
+    if (quiet && !isMonday) {
       console.log("Nobody off or returning — not posting.");
       if (isPreview) {
         await slack.postToChannel(
@@ -170,6 +174,8 @@ export default async function handler(req, res) {
     }
 
     const lines = [];
+
+    if (quiet) lines.push("✅ Nobody's off this week, and there are no company holidays coming up.");
 
     if (offToday.length) {
       lines.push(`*Off today*`);
@@ -230,7 +236,9 @@ export default async function handler(req, res) {
       },
     ];
 
-    const summary = !offToday.length && !comingUp.length && !backToday.length
+    const summary = quiet
+      ? "nobody off this week"
+      : !offToday.length && !comingUp.length && !backToday.length
       ? `${holidaysSoon.length} company holiday${holidaysSoon.length === 1 ? "" : "s"} this week`
       : offToday.length
         ? `${offToday.length} off today` + (comingUp.length ? `, ${comingUp.length} coming up` : "")
