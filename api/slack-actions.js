@@ -1,3 +1,4 @@
+import { waitUntil } from "@vercel/functions";
 import { botIdToken, getDoc, patchDoc, findUserByEmail } from "./_lib/fire.js";
 import * as slack from "./_lib/slack.js";
 import { sendEmail, layout, detailTable, button, APP_URL, BRAND } from "./_lib/email.js";
@@ -78,6 +79,13 @@ export default async function handler(req, res) {
 
   const decision = action.action_id === "approve_leave" ? "approved" : "rejected";
 
+  // Slack shows a warning if it gets no answer within 3 seconds, so answer now
+  // and do the work (sign-in, checks, update, messages) straight after.
+  waitUntil(decide(payload, requestId, decision));
+  return res.status(200).send("");
+}
+
+async function decide(payload, requestId, decision) {
   try {
     // Sign in as the LMS bot. It is an ordinary Firebase user whose entire
     // reach is spelled out in firestore.rules: flip a pending request to
@@ -87,7 +95,7 @@ export default async function handler(req, res) {
     const request = await getDoc("requests", String(requestId), token);
     if (!request) {
       await slack.replaceMessage(payload.response_url, noticeBlocks("That leave request no longer exists."), "Request not found");
-      return res.status(200).send("");
+      return;
     }
 
     // ── Gate 2: is the clicker allowed to decide this? ─────────────────────
@@ -102,7 +110,7 @@ export default async function handler(req, res) {
         noticeBlocks(":lock: Only the assigned manager or an admin can action this request."),
         "Not authorised"
       );
-      return res.status(200).send("");
+      return;
     }
 
     // ── Gate 3: has it already been decided? ───────────────────────────────
@@ -112,7 +120,7 @@ export default async function handler(req, res) {
         noticeBlocks(`This request was already *${request.status}*. No change made.`),
         "Already decided"
       );
-      return res.status(200).send("");
+      return;
     }
 
     const employee = (await getDoc("users", request.userId, token)) || {};
@@ -189,9 +197,9 @@ export default async function handler(req, res) {
     if (approved) await slack.setOOO(employee.email, request.type, request.startDate, request.endDate, request.halfDay && request.startDate === request.endDate ? request.halfDay : null);
 
     console.log(`${decision} ${requestId} by ${decider.email}`);
-    return res.status(200).send("");
+    return;
   } catch (err) {
     console.error("slack-actions failed:", err);
-    return res.status(200).send("");
+    return;
   }
 }
