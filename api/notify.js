@@ -230,9 +230,6 @@ export default async function handler(req, res) {
               })
             )
           : Promise.resolve(),
-        slack.channel(
-          `${emoji} *${employee.name}* requested ${leave.daysText(days)}${leave.isHalfDay(request) ? ` (${leave.halfDayText(request)})` : ""} of ${request.type.toLowerCase()} · ${manager?.name || "no manager assigned"}`
-        ),
       ]);
 
       return res.status(200).json({ ok: true, notified: manager?.email ? "manager" : "channel_only" });
@@ -296,7 +293,7 @@ export default async function handler(req, res) {
               button("View in Indexed LMS"),
           })
         ),
-        slack.channel(
+        approved && slack.channel(
           `*${employee.name}*'s leave was *${decision}* by ${caller.name}${approved ? (request.halfDay && request.startDate === request.endDate ? ` · ${request.halfDay} off ${prettyDate(request.startDate)}` : ` · OOO until ${prettyDate(request.endDate)}`) : ""}`
         ),
       ]);
@@ -351,7 +348,6 @@ export default async function handler(req, res) {
               button("Open Indexed LMS"),
           })
         ),
-        slack.channel(`*${user.name}* has joined Indexed LMS.`),
       ]);
 
       return res.status(200).json({ ok: true });
