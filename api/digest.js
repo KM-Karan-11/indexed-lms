@@ -111,6 +111,47 @@ async function postHolidayHeadsUp(settings, today, target) {
   return { text, ok: posted.ok };
 }
 
+/**
+ * The working day before someone's leave (Friday for a Monday start, the day before a holiday break), DM them the
+ * "Before you go" checklist. Only on working days, so a holiday doesn't send it twice.
+ */
+export function startingNextWorkingDay(requests, holidays, today) {
+  const skip = new Set(holidays.map(h => h.date));
+  const isWorking = d => ![0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay()) && !skip.has(d);
+  if (!isWorking(today)) return [];
+  const firstWorking = d => { for (let i = 0; i < 60 && !isWorking(d); i++) d = addDays(d, 1); return d; };
+  const next = firstWorking(addDays(today, 1));
+  return requests.filter(r => r.status === "approved" && r.endDate >= r.startDate && firstWorking(r.startDate) === next && firstWorking(r.startDate) <= r.endDate);
+}
+
+async function sendBeforeYouGo(requests, byId, settings, today) {
+  const sent = [];
+  for (const r of startingNextWorkingDay(requests, leave.parseHolidays(settings), today)) {
+    const u = byId[r.userId];
+    if (!u?.email || u.active === false) continue;
+    const span = r.startDate === r.endDate ? pretty(r.startDate) : `${pretty(r.startDate)} – ${pretty(r.endDate)}`;
+    const half = leave.isHalfDay(r) ? ` (${leave.halfDayText(r)})` : "";
+    const text = [
+      `:airplane: *Before you go* — your leave starts ${pretty(r.startDate, { weekday: "long" })}: ${span}${half}.`,
+      "",
+      "Work through this before you log off today:",
+      "• *Slack status* — set automatically, check it looks right",
+      "• *Post in <#C0CMRJRUXTN>* with your dates and who's covering",
+      "• *Block Google Calendar* as Out of office",
+      "• *Turn on your Gmail auto-reply* and update your signature",
+      "• *Hand over open client work*",
+      "• *Indexed Pulse* — your leave days are added as Leave automatically",
+    ].join("\n");
+    const res = await slack.dm(u.email, "Before you go: your leave starts soon", [
+      { type: "section", text: { type: "mrkdwn", text } },
+      { type: "context", elements: [{ type: "mrkdwn", text: `<${APP_URL}|View in Indexed LMS>` }] },
+    ]);
+    sent.push(`${u.name}${res?.ok === false ? ` (failed: ${res.error})` : ""}`);
+  }
+  if (sent.length) console.log("Before you go sent to:", sent.join(", "));
+  return sent;
+}
+
 /** On a company holiday, everyone's Slack status shows it until the holiday (and any weekend after) is over. */
 async function setHolidayStatuses(users, settings, today) {
   const block = holidayBlock(leave.parseHolidays(settings), today);
@@ -155,6 +196,7 @@ export default async function handler(req, res) {
     const holidayHeadsUp = await postHolidayHeadsUp(settings, today, target);
     // Once a day, make sure everyone on leave (or about to be) has the right status, in case a run was missed.
     const leaveStatuses = isPreview ? null : await syncLeaveStatuses({ users, requests, settings, full: true });
+    const beforeYouGo = isPreview ? null : await sendBeforeYouGo(requests, byId, settings, today);
 
     // Company holidays today or in the next seven days, for the digest.
     const holidaysSoon = leave.parseHolidays(settings)

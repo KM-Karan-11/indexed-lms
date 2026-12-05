@@ -178,7 +178,7 @@ export default function Dashboard({ me, users, requests, settings, go, actions, 
                 <li>Block Google Calendar as Out of office</li>
                 <li>Turn on your Gmail auto-reply and update your signature</li>
                 <li>Hand over open client work</li>
-                <li>Log the days in Indexed Pulse as Leave</li>
+                <li>Indexed Pulse — your leave days are added as Leave automatically</li>
               </ul>
             </Card>
           )}
