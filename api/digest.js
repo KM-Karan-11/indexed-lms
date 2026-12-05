@@ -3,6 +3,7 @@ import * as slack from "./_lib/slack.js";
 import { APP_URL } from "./_lib/email.js";
 import * as leave from "./_lib/leave.js";
 import { syncLeaveStatuses } from "./_lib/leave-statuses.js";
+import { syncToPulse } from "./_lib/pulse.js";
 
 /*
  * The daily out-of-office digest.
@@ -131,6 +132,10 @@ async function sendBeforeYouGo(requests, byId, settings, today) {
     if (!u?.email || u.active === false) continue;
     const span = r.startDate === r.endDate ? pretty(r.startDate) : `${pretty(r.startDate)} – ${pretty(r.endDate)}`;
     const half = leave.isHalfDay(r) ? ` (${leave.halfDayText(r)})` : "";
+    // Pulse weeks run Saturday to Friday and lock on Friday night. If they're off on this week's Friday, the week
+    // locks while they're away, so it has to be submitted before they go (the week has started, so Pulse allows it).
+    const thisFriday = addDays(today, (5 - new Date(`${today}T00:00:00Z`).getUTCDay() + 7) % 7);
+    const offOnLockDay = r.startDate <= thisFriday && r.endDate >= thisFriday;
     const text = [
       `:airplane: *Before you go* — your leave starts ${pretty(r.startDate, { weekday: "long" })}: ${span}${half}.`,
       "",
@@ -141,6 +146,9 @@ async function sendBeforeYouGo(requests, byId, settings, today) {
       "• *Turn on your Gmail auto-reply* and update your signature",
       "• *Hand over open client work*",
       "• *Indexed Pulse* — your leave days are added as Leave automatically",
+      ...(offOnLockDay
+        ? ["", `:warning: *You're off on ${pretty(thisFriday)}, when your timesheet locks. Submit this week's timesheet in <https://indexedpulse.up.railway.app|Indexed Pulse> today, before you go.*`]
+        : []),
     ].join("\n");
     const res = await slack.dm(u.email, "Before you go: your leave starts soon", [
       { type: "section", text: { type: "mrkdwn", text } },
@@ -196,6 +204,14 @@ export default async function handler(req, res) {
     const holidayHeadsUp = await postHolidayHeadsUp(settings, today, target);
     // Once a day, make sure everyone on leave (or about to be) has the right status, in case a run was missed.
     const leaveStatuses = isPreview ? null : await syncLeaveStatuses({ users, requests, settings, full: true });
+    // Keep Pulse in step: every approved leave that hasn't ended yet is (re)sent, so anything approved before the
+    // sync existed, or missed, is filled in before the person goes. Pulse replaces a request's days, so this is safe to repeat.
+    if (!isPreview) {
+      for (const r of requests.filter(x => x.status === "approved" && x.endDate >= today)) {
+        const u = byId[r.userId];
+        if (u?.email) await syncToPulse(r, u.email, leave.holidaysFor(u, settings));
+      }
+    }
     const beforeYouGo = isPreview ? null : await sendBeforeYouGo(requests, byId, settings, today);
 
     // Company holidays today or in the next seven days, for the digest.
