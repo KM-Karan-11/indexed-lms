@@ -2,6 +2,7 @@ import { botIdToken, listDocs } from "./_lib/fire.js";
 import * as slack from "./_lib/slack.js";
 import { APP_URL } from "./_lib/email.js";
 import * as leave from "./_lib/leave.js";
+import { syncLeaveStatuses } from "./_lib/leave-statuses.js";
 
 /*
  * The daily out-of-office digest.
@@ -152,6 +153,8 @@ export default async function handler(req, res) {
     const { offToday, backToday, comingUp } = selectLeave(requests, today);
     const holidayStatus = isPreview ? null : await setHolidayStatuses(users, settings, today);
     const holidayHeadsUp = await postHolidayHeadsUp(settings, today, target);
+    // Once a day, make sure everyone on leave (or about to be) has the right status, in case a run was missed.
+    const leaveStatuses = isPreview ? null : await syncLeaveStatuses({ users, requests, settings, full: true });
 
     // Company holidays today or in the next seven days, for the digest.
     const holidaysSoon = leave.parseHolidays(settings)

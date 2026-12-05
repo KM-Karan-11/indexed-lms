@@ -120,7 +120,7 @@ function decisionBlocks(request, employee, decision, deciderName) {
       text: {
         type: "mrkdwn",
         text: approved
-          ? `${leave.isHalfDay(request) ? `Your Slack status will show your ${leave.halfDayText(request)} on ${prettyDate(request.startDate)}.` : `Your Slack status is set to OOO until ${prettyDate(request.endDate)}.`}\n<${APP_URL}|View in Indexed LMS>`
+          ? `Your Slack status updates by itself: \"Upcoming out of office\" two days before, then \"Out of office\" while you're away.\n<${APP_URL}|View in Indexed LMS>`
           : `Have a word with your manager if you need to.\n<${APP_URL}|View in Indexed LMS>`,
       },
     },
@@ -280,7 +280,7 @@ export default async function handler(req, res) {
             body:
               `<p style="margin:0;">${
                 approved
-                  ? `${caller.name} approved your request. Your Slack status will show OOO for the duration.`
+                  ? `${caller.name} approved your request. Your Slack status will update by itself before and during your leave.`
                   : decision === "cancelled"
                     ? `${caller.name} cancelled this request.`
                     : `${caller.name} declined this request. Have a word with them if you need to.`
@@ -298,12 +298,12 @@ export default async function handler(req, res) {
 
       // Approval sets the out-of-office status; anything else takes it away,
       // so a cancelled or rejected request never leaves a stale OOO behind.
-      if (approved) await slack.setOOO(employee.email, request.type, request.startDate, request.endDate, request.halfDay && request.startDate === request.endDate ? request.halfDay : null);
-      else await slack.clearOOO(employee.email);
+      const decisionSettings = await getDoc("settings", "main", caller.token);
+      const empHolidays = leave.holidaysFor(employee, decisionSettings);
+      await slack.applyLeaveStatus(employee.email, request, employee, empHolidays);
 
       // Approved days go into Pulse as Leave; cancelled or rejected ones come back out.
-      const decisionSettings = await getDoc("settings", "main", caller.token);
-      await syncToPulse(request, employee.email, leave.holidaysFor(employee, decisionSettings));
+      await syncToPulse(request, employee.email, empHolidays);
 
       return res.status(200).json({ ok: true, decision });
     }

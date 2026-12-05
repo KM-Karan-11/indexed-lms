@@ -164,7 +164,7 @@ async function decide(payload, requestId, decision) {
           text: {
             type: "mrkdwn",
             text: approved
-              ? `${request.halfDay && request.startDate === request.endDate ? `Your Slack status will show your ${request.halfDay} off on ${prettyDate(request.startDate)}.` : `Your Slack status is set to OOO until ${prettyDate(request.endDate)}.`}\n<${APP_URL}|View in Indexed LMS>`
+              ? `Your Slack status updates by itself: \"Upcoming out of office\" two days before, then \"Out of office\" while you're away.\n<${APP_URL}|View in Indexed LMS>`
               : `<${APP_URL}|View in Indexed LMS>`,
           },
         },
@@ -179,7 +179,7 @@ async function decide(payload, requestId, decision) {
           body:
             `<p style="margin:0;">${
               approved
-                ? `${decider.name} approved your request. Your Slack status will show OOO for the duration.`
+                ? `${decider.name} approved your request. Your Slack status will update by itself before and during your leave.`
                 : `${decider.name} declined this request. Have a word with them if you need to.`
             }</p>` +
             detailTable([
@@ -193,11 +193,12 @@ async function decide(payload, requestId, decision) {
       ),
     ]);
 
-    if (approved) await slack.setOOO(employee.email, request.type, request.startDate, request.endDate, request.halfDay && request.startDate === request.endDate ? request.halfDay : null);
 
     // Approved days go into Pulse as Leave (a rejection just clears anything stale).
     const settings = await getDoc("settings", "main", token);
-    await syncToPulse({ ...request, status: decision }, employee.email, leave.holidaysFor(employee, settings));
+    const empHolidays = leave.holidaysFor(employee, settings);
+    await slack.applyLeaveStatus(employee.email, { ...request, status: decision }, employee, empHolidays);
+    await syncToPulse({ ...request, status: decision }, employee.email, empHolidays);
 
     console.log(`${decision} ${requestId} by ${decider.email}`);
     return;

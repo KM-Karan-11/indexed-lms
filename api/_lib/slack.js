@@ -207,33 +207,69 @@ export async function postToChannel(channelId, text, blocks) {
   return res;
 }
 
-export async function setOOO(userIdOrEmail, leaveType, startDate, endDate, halfDay = null) {
+const addDaysISO = (iso, n) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const prettyDay = iso => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+
+/** The first working day after the leave: skips weekends and company holidays. */
+export function backDate(endDate, holidays = []) {
+  const skip = new Set(holidays.map(h => h.date));
+  let d = addDaysISO(endDate, 1);
+  for (let i = 0; i < 60 && ([0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay()) || skip.has(d)); i++) d = addDaysISO(d, 1);
+  return d;
+}
+
+/*
+ * Slack status for leave, by phase, in the person's own time zone:
+ *   upcoming: from 12 AM two days before the first day off, "Upcoming out of office – 10 Dec to 11 Dec"
+ *   ooo:      from 12 AM on the first day off until 11:59 PM on the last, "Out of office – back Mon 14 Dec"
+ * Each status expires by itself at the end of its phase, so nothing lingers if a run is missed.
+ */
+const TZ_BY_COUNTRY = { IN: "Asia/Kolkata", NG: "Africa/Lagos" };
+export const tzOf = user => TZ_BY_COUNTRY[user?.country] || "Asia/Kolkata";
+const offsetOf = (tz, iso) => {
+  const d = new Date(`${iso}T12:00:00Z`);
+  const local = new Date(d.toLocaleString("en-US", { timeZone: tz }));
+  const utc = new Date(d.toLocaleString("en-US", { timeZone: "UTC" }));
+  const mins = Math.round((local - utc) / 60000);
+  const sign = mins >= 0 ? "+" : "-"; const m = Math.abs(mins);
+  return `${sign}${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+};
+/** The moment a local date and time happens, e.g. 12 AM on 10 Dec in Asia/Kolkata. */
+export const localMoment = (iso, time, tz) => new Date(`${iso}T${time}${offsetOf(tz, iso)}`);
+export const UPCOMING_DAYS = 2;
+
+/** Which status a person should have for this request at `now`, or null. */
+export function leaveStatus(request, user, holidays = [], now = new Date()) {
+  if (request.status !== "approved") return null;
+  const tz = tzOf(user);
+  const half = request.startDate === request.endDate && ["morning", "afternoon"].includes(request.halfDay) ? request.halfDay : null;
+  const emoji = `:${OOO_EMOJI[request.type] || "palm_tree"}:`;
+  const oooFrom = localMoment(request.startDate, "00:00:00", tz);
+  const oooTo = localMoment(request.endDate, "23:59:59", tz);
+  const upcomingFrom = localMoment(addDaysISO(request.startDate, -UPCOMING_DAYS), "00:00:00", tz);
+  if (now >= oooFrom && now <= oooTo) {
+    return { phase: "ooo", from: oooFrom, emoji, expiry: Math.floor(oooTo / 1000),
+      text: half ? `${half === "morning" ? "Morning" : "Afternoon"} off` : `Out of office – back ${prettyDay(backDate(request.endDate, holidays))}` };
+  }
+  if (now >= upcomingFrom && now < oooFrom) {
+    const span = request.startDate === request.endDate ? prettyDay(request.startDate) : `${prettyDay(request.startDate)} to ${prettyDay(request.endDate)}`;
+    return { phase: "upcoming", from: upcomingFrom, emoji, expiry: Math.floor(oooFrom / 1000) - 1,
+      text: half ? `Upcoming ${half} off – ${span}` : `Upcoming out of office – ${span}` };
+  }
+  return null;
+}
+
+/** Set the out-of-office status now. Only call this on a day the person is actually off. */
+export async function setOOO(userIdOrEmail, st) {
   if (!USER_TOKEN) {
     console.log("SLACK_USER_TOKEN not set — leaving the status to the person themselves");
-    return;
+    return "no user token";
   }
-  const userId = userIdOrEmail?.startsWith?.("U")
-    ? userIdOrEmail
-    : await lookupUserId(userIdOrEmail);
-  if (!userId) return;
-
-  const today = new Date().toLocaleDateString("en-CA");
-  const started = !startDate || startDate <= today;
-  const pretty = iso =>
-    new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-
-  const expiry = Math.floor(new Date(`${endDate}T23:59:59Z`).getTime() / 1000);
+  const userId = userIdOrEmail?.startsWith?.("U") ? userIdOrEmail : await lookupUserId(userIdOrEmail);
+  if (!userId) return "not in Slack";
   const res = await slackPost("users.profile.set", {
     user: userId,
-    profile: {
-      status_text: halfDay
-        ? `${halfDay === "morning" ? "Morning" : "Afternoon"} off${started ? "" : ` on ${pretty(startDate)}`}`
-        : started
-        ? `Out of office – back ${pretty(endDate)}`
-        : `Upcoming out of office – ${pretty(startDate)} to ${pretty(endDate)}`,
-      status_emoji: `:${OOO_EMOJI[leaveType] || "palm_tree"}:`,
-      status_expiration: Number.isFinite(expiry) ? expiry : 0,
-    },
+    profile: { status_text: st.text, status_emoji: st.emoji, status_expiration: st.expiry },
   }, USER_TOKEN);
   if (!res.ok) {
     const why = {
@@ -243,19 +279,20 @@ export async function setOOO(userIdOrEmail, leaveType, startDate, endDate, halfD
       missing_scope: "the user token needs users.profile:write",
     }[res.error];
     console.warn("OOO not set:", res.error, why ? `— ${why}` : "");
+    return res.error;
   }
+  return null;
 }
 
-/** Set a public-holiday status for one person, expiring at `expiryUnix`. Returns Slack's error, if any. */
-export async function setHolidayStatus(userIdOrEmail, text, expiryUnix) {
-  if (!USER_TOKEN) return "SLACK_USER_TOKEN not set";
-  const userId = userIdOrEmail?.startsWith?.("U") ? userIdOrEmail : await lookupUserId(userIdOrEmail);
-  if (!userId) return "not in Slack";
-  const res = await slackPost("users.profile.set", {
-    user: userId,
-    profile: { status_text: text.slice(0, 100), status_emoji: ":date:", status_expiration: expiryUnix },
-  }, USER_TOKEN);
-  return res.ok ? null : res.error;
+/** After a decision: set the status that applies right now, or clear it if a running or upcoming leave was called off. */
+export async function applyLeaveStatus(email, request, user, holidays = []) {
+  const st = leaveStatus(request, user, holidays);
+  if (st) return setOOO(email, st);
+  if (request.status !== "approved") {
+    const was = leaveStatus({ ...request, status: "approved" }, user, holidays);
+    if (was) await clearOOO(email);
+  }
+  return null;
 }
 
 export async function clearOOO(userIdOrEmail) {
