@@ -167,9 +167,6 @@ async function decide(payload, requestId, decision) {
           },
         },
       ]),
-      approved && slack.channel(
-        `*${employee.name}*'s leave was *${decision}* by ${decider.name}${approved ? (request.halfDay && request.startDate === request.endDate ? ` · ${request.halfDay} off ${prettyDate(request.startDate)}` : ` · OOO until ${prettyDate(request.endDate)}`) : ""}`
-      ),
       sendEmail(
         employee.email,
         `Your leave has been ${decision}`,

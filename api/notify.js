@@ -293,9 +293,6 @@ export default async function handler(req, res) {
               button("View in Indexed LMS"),
           })
         ),
-        approved && slack.channel(
-          `*${employee.name}*'s leave was *${decision}* by ${caller.name}${approved ? (request.halfDay && request.startDate === request.endDate ? ` · ${request.halfDay} off ${prettyDate(request.startDate)}` : ` · OOO until ${prettyDate(request.endDate)}`) : ""}`
-        ),
       ]);
 
       // Approval sets the out-of-office status; anything else takes it away,
