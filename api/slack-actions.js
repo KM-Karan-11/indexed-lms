@@ -1,6 +1,8 @@
 import { waitUntil } from "@vercel/functions";
 import { botIdToken, getDoc, patchDoc, findUserByEmail } from "./_lib/fire.js";
 import * as slack from "./_lib/slack.js";
+import * as leave from "./_lib/leave.js";
+import { syncToPulse } from "./_lib/pulse.js";
 import { sendEmail, layout, detailTable, button, APP_URL, BRAND } from "./_lib/email.js";
 
 /*
@@ -192,6 +194,10 @@ async function decide(payload, requestId, decision) {
     ]);
 
     if (approved) await slack.setOOO(employee.email, request.type, request.startDate, request.endDate, request.halfDay && request.startDate === request.endDate ? request.halfDay : null);
+
+    // Approved days go into Pulse as Leave (a rejection just clears anything stale).
+    const settings = await getDoc("settings", "main", token);
+    await syncToPulse({ ...request, status: decision }, employee.email, leave.holidaysFor(employee, settings));
 
     console.log(`${decision} ${requestId} by ${decider.email}`);
     return;

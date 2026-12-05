@@ -1,6 +1,7 @@
 import { currentUser, getDoc, listDocs } from "./_lib/fire.js";
 import * as leave from "./_lib/leave.js";
 import * as slack from "./_lib/slack.js";
+import { syncToPulse } from "./_lib/pulse.js";
 import { sendEmail, layout, detailTable, button, APP_URL, BRAND } from "./_lib/email.js";
 
 /*
@@ -299,6 +300,10 @@ export default async function handler(req, res) {
       // so a cancelled or rejected request never leaves a stale OOO behind.
       if (approved) await slack.setOOO(employee.email, request.type, request.startDate, request.endDate, request.halfDay && request.startDate === request.endDate ? request.halfDay : null);
       else await slack.clearOOO(employee.email);
+
+      // Approved days go into Pulse as Leave; cancelled or rejected ones come back out.
+      const decisionSettings = await getDoc("settings", "main", caller.token);
+      await syncToPulse(request, employee.email, leave.holidaysFor(employee, decisionSettings));
 
       return res.status(200).json({ ok: true, decision });
     }

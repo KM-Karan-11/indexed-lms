@@ -19,8 +19,8 @@ export const EMPLOYMENT_TYPES = ["full_time_employee", "full_time_contractor", "
 export const accruesLeave = user => (user?.employmentType || "full_time_employee") !== "not_covered";
 
 
-const parseISO = iso => new Date(`${iso}T00:00:00`);
-const isWeekend = d => [0, 6].includes(d.getDay());
+export const parseISO = iso => new Date(`${iso}T00:00:00`);
+export const isWeekend = d => [0, 6].includes(d.getDay());
 const toISO = d => d.toLocaleDateString("en-CA");
 
 export function datesBetween(startISO, endISO) {
