@@ -148,7 +148,13 @@ export async function dmByUserId(userId, text, blocks) {
   if (!res.ok) console.warn("Slack DM failed:", res.error);
 }
 
+/** Post a one-line update to #indexed-out-of-office as the app (the webhook is only a fallback). */
 export async function channel(text) {
+  const res = await postToChannel(process.env.SLACK_OOO_CHANNEL || "#indexed-out-of-office", text);
+  if (!res.ok) console.error("Slack channel post failed:", res.error);
+}
+
+async function webhook(text) {
   if (!WEBHOOK) return;
   try {
     await fetch(WEBHOOK, {
@@ -194,7 +200,7 @@ export async function postToChannel(channelId, text, blocks) {
       `falling back to the incoming webhook for now.`
     );
     if (WEBHOOK) {
-      await channel(text);
+      await webhook(text);
       return { ok: true, via: "webhook" };
     }
   }

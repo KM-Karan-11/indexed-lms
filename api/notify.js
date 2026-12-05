@@ -203,6 +203,33 @@ export default async function handler(req, res) {
               })
             )
           : Promise.resolve(),
+        // A receipt for the person who asked, so they know it went through and to whom.
+        employee.email
+          ? slack.dm(employee.email, "Your leave request was sent", [
+              { type: "section", text: { type: "mrkdwn", text: `${emoji} Your request for *${leave.daysText(days)}* of ${request.type.toLowerCase()} (${prettyDate(request.startDate)}${request.endDate !== request.startDate ? ` → ${prettyDate(request.endDate)}` : ""}${leave.isHalfDay(request) ? `, ${leave.halfDayText(request)}` : ""}) was sent to *${manager?.name || "an admin"}* for approval. You'll hear here once it's decided.` } },
+              { type: "context", elements: [{ type: "mrkdwn", text: `<${APP_URL}|View in Indexed LMS>` }] },
+            ])
+          : Promise.resolve(),
+        employee.email
+          ? sendEmail(
+              employee.email,
+              "Your leave request was sent",
+              layout({
+                eyebrow: "Request sent",
+                heading: "Your leave request is with " + (manager?.name || "an admin"),
+                body:
+                  `<p style="margin:0;">You'll get an email and a Slack message once it's approved or declined.</p>` +
+                  detailTable([
+                    ["Type", request.type],
+                    ["From", prettyDate(request.startDate)],
+                    ["To", prettyDate(request.endDate)],
+                    ["Working days", leave.isHalfDay(request) ? `0.5 (${leave.halfDayText(request)})` : String(days)],
+                    ["Approver", manager?.name || "An admin"],
+                  ]) +
+                  button("View in Indexed LMS"),
+              })
+            )
+          : Promise.resolve(),
         slack.channel(
           `${emoji} *${employee.name}* requested ${leave.daysText(days)}${leave.isHalfDay(request) ? ` (${leave.halfDayText(request)})` : ""} of ${request.type.toLowerCase()} · ${manager?.name || "no manager assigned"}`
         ),
