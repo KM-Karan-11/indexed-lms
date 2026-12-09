@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import { botIdToken, listDocs, patchDoc } from "./_lib/fire.js";
 import * as slack from "./_lib/slack.js";
 import { APP_URL } from "./_lib/email.js";
@@ -229,20 +228,48 @@ export default async function handler(req, res) {
       .filter(h => h.date >= today && h.date <= addDays(today, 7))
       .sort((a, b) => a.date.localeCompare(b.date));
 
-    // Mondays always post, so the week starts with a clear picture even when nobody is off.
     const isMonday = new Date(`${today}T00:00:00Z`).getUTCDay() === 1;
-    const quiet = !offToday.length && !comingUp.length && !backToday.length && !holidaysSoon.length;
 
-    if (quiet && !isMonday) {
-      console.log("Nobody off or returning — not posting.");
+    /*
+     * Two kinds of thing go in this post, and they do not repeat the same way.
+     *
+     *   Who is off today — every day. It is today's state, and the team needs
+     *   it on Thursday even if Wednesday said the same names.
+     *
+     *   What is coming up — the whole week's leave and company holidays on
+     *   Monday, and after that only what Monday did not already say. Someone
+     *   who books on Wednesday gets announced on Thursday; everyone Monday
+     *   already covered stays quiet.
+     *
+     * settings/digest remembers which requests Monday announced. A baseline
+     * from a previous week is ignored, so a missed Monday starts clean.
+     */
+    const mondayOf = addDays(today, -(((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7)));
+    const baselineIsCurrent = lastPost.baselineWeekOf === mondayOf;
+    const announced = new Set(isMonday || !baselineIsCurrent ? [] : lastPost.announced || []);
+
+    const comingUpShown = isMonday ? comingUp : comingUp.filter(r => !announced.has(r.id));
+    // Mid-week, a company holiday is only news on the day itself; Monday lists the week.
+    const holidaysShown = isMonday ? holidaysSoon : holidaysSoon.filter(h => h.date === today);
+
+    const nothingToSay =
+      !offToday.length && !backToday.length && !comingUpShown.length && !holidaysShown.length;
+
+    if (nothingToSay && !isMonday) {
+      console.log("Nobody off today and nothing new since Monday — not posting.");
       if (isPreview) {
         await slack.postToChannel(
           target,
-          "Digest preview: nobody is off today and nobody is off in the next week, so on a real weekday morning this would post nothing at all."
+          "Digest preview: nobody is off today and nothing has been booked since Monday, so on a real weekday morning this would post nothing at all."
         );
       }
-      return res.status(200).json({ ok: true, posted: false, reason: "quiet day", preview: isPreview, holidayStatus, holidayHeadsUp });
+      return res.status(200).json({
+        ok: true, posted: false, reason: "nothing new since Monday",
+        preview: isPreview, holidayStatus, holidayHeadsUp,
+      });
     }
+
+    const quiet = nothingToSay;
 
     const lines = [];
 
@@ -260,9 +287,9 @@ export default async function handler(req, res) {
       lines.push("");
     }
 
-    if (comingUp.length) {
-      lines.push(`*Off in the next week*`);
-      for (const r of comingUp) {
+    if (comingUpShown.length) {
+      lines.push(isMonday ? `*Off in the next week*` : `*Just booked*`);
+      for (const r of comingUpShown) {
         const who = await mention(byId[r.userId]);
         const emoji = LEAVE_EMOJI[r.type] || "📋";
         const holidays = leave.holidaysFor(byId[r.userId], settings);
@@ -276,9 +303,9 @@ export default async function handler(req, res) {
       lines.push("");
     }
 
-    if (holidaysSoon.length) {
+    if (holidaysShown.length) {
       lines.push(`*Company holidays*`);
-      for (const h of holidaysSoon) lines.push(`🎉 ${h.date === today ? "Today" : pretty(h.date)} — ${h.name}`);
+      for (const h of holidaysShown) lines.push(`🎉 ${h.date === today ? "Today" : pretty(h.date)} — ${h.name}`);
       lines.push("");
     }
 
@@ -287,26 +314,6 @@ export default async function handler(req, res) {
       for (const r of backToday) names.push(await mention(byId[r.userId]));
       lines.push(`👋 Back today: ${names.join(", ")}`);
       lines.push("");
-    }
-
-    /*
-     * Monday always posts, so the week opens with the full picture. After
-     * that the digest only speaks when something has actually changed —
-     * otherwise Tuesday to Friday repeat Monday's message word for word,
-     * which is how a channel gets muted.
-     *
-     * The fingerprint covers the body, not the heading: the heading carries
-     * today's date and would differ every morning regardless.
-     */
-    const fingerprint = crypto.createHash("sha256").update(lines.join("\n").trim()).digest("hex").slice(0, 16);
-    const unchanged = fingerprint === lastPost.fingerprint;
-
-    if (unchanged && !isMonday && !isPreview) {
-      console.log(`Nothing has changed since ${lastPost.postedOn} — not posting.`);
-      return res.status(200).json({
-        ok: true, posted: false, reason: "unchanged since " + (lastPost.postedOn || "the last post"),
-        holidayStatus, holidayHeadsUp,
-      });
     }
 
     const heading = `🌴 Who's off — ${pretty(today, { weekday: "long", day: "numeric", month: "long" })}`;
@@ -329,11 +336,13 @@ export default async function handler(req, res) {
 
     const summary = quiet
       ? "nobody off this week"
-      : !offToday.length && !comingUp.length && !backToday.length
-      ? `${holidaysSoon.length} company holiday${holidaysSoon.length === 1 ? "" : "s"} this week`
-      : offToday.length
-        ? `${offToday.length} off today` + (comingUp.length ? `, ${comingUp.length} coming up` : "")
-        : `${comingUp.length} off in the next week`;
+      : [
+          offToday.length ? `${offToday.length} off today` : null,
+          comingUpShown.length
+            ? isMonday ? `${comingUpShown.length} coming up` : `${comingUpShown.length} just booked`
+            : null,
+          holidaysShown.length ? `${holidaysShown.length} company holiday${holidaysShown.length === 1 ? "" : "s"}` : null,
+        ].filter(Boolean).join(", ") || "team update";
 
     const posted = await slack.postToChannel(target, `${heading} — ${summary}`, blocks);
 
@@ -343,8 +352,16 @@ export default async function handler(req, res) {
     }
 
     if (!isPreview) {
-      await patchDoc("settings", "digest", { fingerprint, postedOn: today, summary }, token)
-        .catch(err => console.warn("Couldn't record the digest fingerprint:", err.message));
+      // Monday sets the week's baseline; later days add whatever they announced.
+      const nowAnnounced = isMonday
+        ? comingUp.map(r => r.id)
+        : [...announced, ...comingUpShown.map(r => r.id)];
+      await patchDoc(
+        "settings",
+        "digest",
+        { announced: nowAnnounced, baselineWeekOf: mondayOf, postedOn: today, summary },
+        token
+      ).catch(err => console.warn("Couldn't record what was announced:", err.message));
     }
 
     console.log(`Digest posted: ${summary}`);
