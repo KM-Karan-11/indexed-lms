@@ -33,3 +33,24 @@ export async function syncToPulse(request, employeeEmail, holidays = []) {
     return { ok: false, error: err.message };
   }
 }
+
+/** Send the company holiday list to Pulse, which fills each one in for everyone as Leave › Public holiday. */
+export async function syncHolidaysToPulse(holidays = []) {
+  const secret = process.env.LMS_PULSE_SECRET;
+  if (!secret) return { ok: false, error: "not configured" };
+  try {
+    const res = await fetch(`${PULSE_URL}/api/lms/holidays`, {
+      method: "POST",
+      signal: AbortSignal.timeout(20000),
+      headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
+      body: JSON.stringify({ holidays: holidays.map(h => ({ date: h.date, name: h.name })) }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.ok) console.warn("Pulse holiday sync failed:", res.status, body.error || "");
+    else console.log(`Pulse holidays: ${body.added} added, ${body.removed} removed${body.skipped?.length ? `, skipped ${body.skipped.join("; ")}` : ""}`);
+    return body;
+  } catch (err) {
+    console.warn("Pulse holiday sync failed:", err.message);
+    return { ok: false, error: err.message };
+  }
+}

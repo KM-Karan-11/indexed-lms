@@ -4,7 +4,7 @@ import * as slack from "./_lib/slack.js";
 import { APP_URL } from "./_lib/email.js";
 import * as leave from "./_lib/leave.js";
 import { syncLeaveStatuses } from "./_lib/leave-statuses.js";
-import { syncToPulse } from "./_lib/pulse.js";
+import { syncToPulse, syncHolidaysToPulse } from "./_lib/pulse.js";
 
 /*
  * The daily out-of-office digest.
@@ -215,6 +215,7 @@ export default async function handler(req, res) {
     const leaveStatuses = isPreview ? null : await syncLeaveStatuses({ users, requests, settings, full: true });
     // Keep Pulse in step: every approved leave that hasn't ended yet is (re)sent, so anything approved before the
     // sync existed, or missed, is filled in before the person goes. Pulse replaces a request's days, so this is safe to repeat.
+    if (!isPreview) await syncHolidaysToPulse(leave.parseHolidays(settings));
     if (!isPreview) {
       for (const r of requests.filter(x => x.status === "approved" && x.endDate >= today)) {
         const u = byId[r.userId];
