@@ -12,13 +12,15 @@ export async function syncToPulse(request, employeeEmail, holidays = []) {
   if (!secret || !employeeEmail) return { ok: false, error: "not configured" };
   const skip = new Set(holidays.map(h => h.date));
   const days = datesBetween(request.startDate, request.endDate).filter(d => !isWeekend(parseISO(d)) && !skip.has(d));
+  // Company holidays inside the leave go in too (as Public holiday), so the whole week reads as filled in Pulse.
+  const holidayDays = datesBetween(request.startDate, request.endDate).filter(d => !isWeekend(parseISO(d)) && skip.has(d));
   try {
     const res = await fetch(`${PULSE_URL}/api/lms/leave`, {
       method: "POST",
       signal: AbortSignal.timeout(8000),
       headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
       body: JSON.stringify({
-        email: employeeEmail, requestId: request.id, status: request.status, type: request.type, days,
+        email: employeeEmail, requestId: request.id, status: request.status, type: request.type, days, holidays: holidayDays,
         halfDay: request.startDate === request.endDate ? request.halfDay || null : null,
       }),
     });

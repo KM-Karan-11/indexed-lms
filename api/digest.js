@@ -137,6 +137,9 @@ async function sendBeforeYouGo(requests, byId, settings, today) {
     // locks while they're away, so it has to be submitted before they go (the week has started, so Pulse allows it).
     const thisFriday = addDays(today, (5 - new Date(`${today}T00:00:00Z`).getUTCDay() + 7) % 7);
     const offOnLockDay = r.startDate <= thisFriday && r.endDate >= thisFriday;
+    // In December, Pulse lets a later week be submitted early once every working day in it is filled (leave included).
+    const laterFridays = [];
+    for (let f = addDays(thisFriday, 7); f <= r.endDate; f = addDays(f, 7)) if (addDays(f, -6).slice(5, 7) === "12" && today.slice(5, 7) === "12") laterFridays.push(f);
     const text = [
       `:airplane: *Before you go* — your leave starts ${pretty(r.startDate, { weekday: "long" })}: ${span}${half}.`,
       "",
@@ -149,6 +152,9 @@ async function sendBeforeYouGo(requests, byId, settings, today) {
       "• *Indexed Pulse* — your leave days are added as Leave automatically",
       ...(offOnLockDay
         ? ["", `:warning: *You're off on ${pretty(thisFriday)}, when your timesheet locks. Submit this week's timesheet in <https://indexedpulse.up.railway.app|Indexed Pulse> today, before you go.*`]
+        : []),
+      ...(laterFridays.length
+        ? [`:warning: *You're also off when the ${laterFridays.length === 1 ? "week" : "weeks"} ending ${laterFridays.map(f => pretty(f)).join(" and ")} ${laterFridays.length === 1 ? "locks" : "lock"}. Your leave is already filled in, so submit ${laterFridays.length === 1 ? "that week" : "those weeks"} in Pulse today too (open the week and click Submit week).*`]
         : []),
     ].join("\n");
     const res = await slack.dm(u.email, "Before you go: your leave starts soon", [
