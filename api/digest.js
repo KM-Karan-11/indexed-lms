@@ -1,4 +1,5 @@
-import { botIdToken, listDocs } from "./_lib/fire.js";
+import crypto from "node:crypto";
+import { botIdToken, listDocs, patchDoc } from "./_lib/fire.js";
 import * as slack from "./_lib/slack.js";
 import { APP_URL } from "./_lib/email.js";
 import * as leave from "./_lib/leave.js";
@@ -196,6 +197,8 @@ export default async function handler(req, res) {
       listDocs("settings", token),
     ]);
     const settings = settingsDocs.find(s => s.id === "main") || {};
+    // What the last post said, so an unchanged week doesn't repeat itself.
+    const lastPost = settingsDocs.find(s => s.id === "digest") || {};
 
     const today = todayISO();
     const byId = Object.fromEntries(users.map(u => [u.id, u]));
@@ -279,6 +282,26 @@ export default async function handler(req, res) {
       lines.push("");
     }
 
+    /*
+     * Monday always posts, so the week opens with the full picture. After
+     * that the digest only speaks when something has actually changed —
+     * otherwise Tuesday to Friday repeat Monday's message word for word,
+     * which is how a channel gets muted.
+     *
+     * The fingerprint covers the body, not the heading: the heading carries
+     * today's date and would differ every morning regardless.
+     */
+    const fingerprint = crypto.createHash("sha256").update(lines.join("\n").trim()).digest("hex").slice(0, 16);
+    const unchanged = fingerprint === lastPost.fingerprint;
+
+    if (unchanged && !isMonday && !isPreview) {
+      console.log(`Nothing has changed since ${lastPost.postedOn} — not posting.`);
+      return res.status(200).json({
+        ok: true, posted: false, reason: "unchanged since " + (lastPost.postedOn || "the last post"),
+        holidayStatus, holidayHeadsUp,
+      });
+    }
+
     const heading = `🌴 Who's off — ${pretty(today, { weekday: "long", day: "numeric", month: "long" })}`;
 
     const blocks = [
@@ -310,6 +333,11 @@ export default async function handler(req, res) {
     if (!posted.ok) {
       console.error("Digest not posted:", posted.error);
       return res.status(502).json({ ok: false, error: posted.error });
+    }
+
+    if (!isPreview) {
+      await patchDoc("settings", "digest", { fingerprint, postedOn: today, summary }, token)
+        .catch(err => console.warn("Couldn't record the digest fingerprint:", err.message));
     }
 
     console.log(`Digest posted: ${summary}`);

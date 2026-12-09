@@ -133,7 +133,9 @@ service cloud.firestore {
     // Holidays, leave entitlements, and the admin list itself.
     match /settings/{document} {
       allow read: if person() || isBot();
-      allow write: if isAdmin();
+      // The bot records what the last digest said, in settings/digest, so an
+      // unchanged week is not reposted every morning. That one document only.
+      allow write: if isAdmin() || (isBot() && document == 'digest');
     }
 
     // ── Everything else is closed ──────────────────────────────────────────
